@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+@theme {
+  --color-pine: #0b1f1a;
+  --color-pine-light: #12312a;
+  --color-gold: #d4af37;
+  --color-ivory: #f5f1e6;
+  --color-crimson: #e0474c;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+html,
+body {
+  background: radial-gradient(ellipse at top, #16392f 0%, #0b1f1a 55%, #06120f 100%) fixed;
+  color: var(--color-ivory);
+  font-family: var(--font-sans);
+  min-height: 100%;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.gold-text {
+  background: linear-gradient(180deg, #f6e27a 0%, #d4af37 55%, #a8862a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.card {
+  background: rgba(10, 30, 25, 0.6);
+  border: 1px solid rgba(212, 175, 55, 0.25);
+  border-radius: 1.25rem;
+  backdrop-filter: blur(6px);
+}
+
+.btn {
+  border-radius: 0.9rem;
+  padding: 0.75rem 1.25rem;
+  font-weight: 700;
+  transition: transform 0.1s, opacity 0.2s;
+}
+.btn:active {
+  transform: scale(0.97);
+}
+.btn:disabled {
+  opacity: 0.4;
+}
+.btn-gold {
+  background: linear-gradient(180deg, #e9c95a, #c79f2c);
+  color: #1b1405;
+}
+.btn-ghost {
+  border: 1px solid rgba(245, 241, 230, 0.3);
+  color: var(--color-ivory);
+}
+.btn-red {
+  background: #b8333a;
+  color: white;
+}
+
+.input {
+  width: 100%;
+  border-radius: 0.8rem;
+  border: 1px solid rgba(245, 241, 230, 0.25);
+  background: rgba(0, 0, 0, 0.3);
+  padding: 0.7rem 0.9rem;
+  color: var(--color-ivory);
+  outline: none;
+}
+.input:focus {
+  border-color: var(--color-gold);
+}
+
+.snowflake {
+  position: absolute;
+  top: -10px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.8);
+  animation-name: fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes fall {
+  to {
+    transform: translate(var(--drift), 105vh);
+  }
+}
+
+.fade-in {
+  animation: fadeIn 1.2s ease-out both;
+}
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    filter: brightness(0);
+  }
+  to {
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+
+.pop-in {
+  animation: popIn 0.45s cubic-bezier(0.2, 1.4, 0.5, 1) both;
+}
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.hint-pop {
+  animation: hintFlip 0.6s ease-out both;
+}
+@keyframes hintFlip {
+  0% {
+    transform: rotateX(90deg);
+    box-shadow: 0 0 0 0 rgba(212, 175, 55, 0.9);
+  }
+  60% {
+    transform: rotateX(0);
+    box-shadow: 0 0 18px 4px rgba(212, 175, 55, 0.7);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(212, 175, 55, 0);
+  }
+}
+
+.pulse {
+  animation: pulse 1s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.slide-up {
+  animation: slideUp 0.5s ease-out both;
+}
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

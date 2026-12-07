@@ -1,0 +1,560 @@
+"use client";
+// Host page: game controls, round answers (with Accept), leaderboard, players, faces setup.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EyesImage } from "@/components/Visuals";
+import { buildPattern } from "@/lib/name";
+import { ordinal } from "@/lib/scoring";
+import type { AdminFace, AdminState, Crop } from "@/lib/types";
+import { useStoredValue, writeStored } from "@/lib/useStored";
+
+const PW_KEY = "xfq-host-password";
+
+export default function Admin() {
+  const pw = useStoredValue("session", PW_KEY); // undefined while rendering on the server
+  const [input, setInput] = useState("");
+  const [state, setState] = useState<AdminState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"game" | "faces" | "players">("game");
+  const [busy, setBusy] = useState(false);
+  const offset = useRef(0);
+  // Server-corrected clock for the countdown, updated 4 times a second.
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now() + offset.current), 250);
+    return () => clearInterval(id);
+  }, []);
+
+  const api = useCallback(
+    async (path: string, init: RequestInit = {}) => {
+      const res = await fetch(path, {
+        ...init,
+        headers: { ...(init.headers ?? {}), "x-host-password": pw ?? "" },
+        cache: "no-store",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 401) writeStored("session", PW_KEY, null);
+      if (!res.ok) throw new Error(json.error ?? `Error ${res.status}`);
+      return json;
+    },
+    [pw],
+  );
+
+  const load = useCallback(async () => {
+    if (!pw) return;
+    try {
+      const t0 = Date.now();
+      const s = (await api("/api/admin/overview")) as AdminState;
+      offset.current = s.serverNow - (t0 + Date.now()) / 2;
+      setState(s);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error");
+    }
+  }, [api, pw]);
+
+  useEffect(() => {
+    const first = setTimeout(load, 0);
+    const id = setInterval(load, 2000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [load]);
+
+  async function act(action: string, extra: Record<string, unknown> = {}, confirmText?: string) {
+    if (confirmText && !confirm(confirmText)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/api/admin/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, ...extra }),
+      });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (pw === undefined) return null; // first render on the server
+  if (!pw) {
+    return (
+      <main className="flex min-h-screen items-center justify-center p-6">
+        <form
+          className="card w-full max-w-sm space-y-4 p-6"
+          onSubmit={(e) => {
+            e.preventDefault();
+            writeStored("session", PW_KEY, input);
+          }}
+        >
+          <h1 className="font-display text-3xl font-bold gold-text">Host login</h1>
+          <input className="input" type="password" placeholder="Host password" value={input} onChange={(e) => setInput(e.target.value)} autoFocus />
+          <button className="btn btn-gold w-full">Enter</button>
+        </form>
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-5xl space-y-4 p-4 pb-24">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-3xl font-bold gold-text">Guess the Eyes · Host</h1>
+        <nav className="flex gap-2">
+          {(["game", "faces", "players"] as const).map((t) => (
+            <button key={t} className={`btn ${tab === t ? "btn-gold" : "btn-ghost"} py-2 capitalize`} onClick={() => setTab(t)}>
+              {t === "faces" ? `Faces (${state?.faces.length ?? 0})` : t === "players" ? `Players (${state?.players.filter((p) => !p.kicked).length ?? 0})` : "Game"}
+            </button>
+          ))}
+        </nav>
+      </header>
+      {error && (
+        <p className="rounded-xl bg-crimson/25 p-3" onClick={() => setError(null)}>
+          {error}
+        </p>
+      )}
+      {!state ? (
+        <p className="opacity-70">Loading…</p>
+      ) : tab === "game" ? (
+        <GameTab state={state} now={now} act={act} busy={busy} />
+      ) : tab === "faces" ? (
+        <FacesTab state={state} api={api} reload={load} setError={setError} />
+      ) : (
+        <PlayersTab state={state} act={act} />
+      )}
+    </main>
+  );
+}
+
+type Act = (action: string, extra?: Record<string, unknown>, confirmText?: string) => Promise<void>;
+
+function GameTab({ state, now, act, busy }: { state: AdminState; now: number; act: Act; busy: boolean }) {
+  const s = state.session;
+  const [secs, setSecs] = useState(30);
+  if (!s) {
+    return (
+      <section className="card space-y-4 p-5">
+        <h2 className="font-display text-2xl font-bold">Start a new game</h2>
+        <p className="opacity-80">Add faces in the Faces tab first. Then create a game and open the big screen on the projector.</p>
+        <label className="flex items-center gap-3">
+          Seconds per round
+          <input className="input w-24" type="number" min={10} max={120} value={secs} onChange={(e) => setSecs(Number(e.target.value))} />
+        </label>
+        <button className="btn btn-gold" disabled={busy} onClick={() => act("new-game", { roundSeconds: secs })}>
+          Create game
+        </button>
+      </section>
+    );
+  }
+  const r = state.round;
+  const msLeft = r ? r.endsAt - now : 0;
+  const running = state.phase === "ready" || state.phase === "typing";
+  const usedCount = state.usedFaceIds.length;
+  return (
+    <>
+      <section className="card space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm opacity-70">Join code</p>
+            <p className="font-mono text-4xl font-extrabold tracking-widest text-gold">{s.code}</p>
+          </div>
+          <div className="text-right">
+            <p className="text-sm opacity-70">Status</p>
+            <p className="text-xl font-bold capitalize">
+              {state.phase}
+              {running && ` · ${Math.max(0, Math.ceil(msLeft / 1000))}s left`}
+            </p>
+            <p className="text-sm opacity-70">
+              Faces used {usedCount} of {state.faces.length}
+            </p>
+          </div>
+        </div>
+        {r && (
+          <p className="rounded-xl bg-black/30 p-3">
+            {r.suddenDeath ? "Sudden death" : "Current face"}: <b className="text-gold">{r.answer}</b>
+          </p>
+        )}
+        <div className="flex flex-wrap gap-3">
+          {running ? (
+            <button className="btn btn-red" disabled={busy} onClick={() => act("end-round")}>
+              End round now
+            </button>
+          ) : state.phase !== "final" ? (
+            <>
+              <button className="btn btn-gold" disabled={busy || !state.nextFace || state.phase === "closing"} onClick={() => act("start-round")}>
+                {state.nextFace ? `Start round ${usedCount + 1}` : "No faces left"}
+              </button>
+              <button className="btn btn-ghost" disabled={busy || state.phase === "closing"} onClick={() => act("final", {}, "Show the final leaderboard and end the game?")}>
+                Show final leaderboard
+              </button>
+            </>
+          ) : null}
+          {state.phase === "final" && state.tiedForFirst.length > 1 && (
+            <button className="btn btn-red" disabled={busy} onClick={() => act("sudden-death")}>
+              Sudden death: {state.tiedForFirst.map((p) => p.name).join(" vs ")}
+            </button>
+          )}
+          <a className="btn btn-ghost" href="/" target="_blank">
+            Open big screen ↗
+          </a>
+          <button
+            className="btn btn-ghost ml-auto text-sm"
+            disabled={busy}
+            onClick={() => act("new-game", { roundSeconds: s.roundSeconds }, "Start a brand new game? Everyone has to join again and scores reset.")}
+          >
+            New game
+          </button>
+        </div>
+        {state.nextFace && !running && state.phase !== "final" && (
+          <p className="text-sm opacity-70">Next face: {state.nextFace.answer}</p>
+        )}
+        <div className="flex flex-wrap items-center gap-6 border-t border-ivory/10 pt-3 text-sm">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={s.closeRule} onChange={(e) => act("settings", { closeRule: e.target.checked })} />
+            Half points for one wrong letter (names of 8+ letters)
+          </label>
+          <label className="flex items-center gap-2">
+            Seconds per round
+            <input
+              className="input w-20 py-1"
+              type="number"
+              min={10}
+              max={120}
+              defaultValue={s.roundSeconds}
+              onBlur={(e) => Number(e.target.value) !== s.roundSeconds && act("settings", { roundSeconds: Number(e.target.value) })}
+            />
+          </label>
+        </div>
+      </section>
+
+      {r && state.answers.length > 0 && (
+        <section className="card p-5">
+          <h2 className="mb-3 font-display text-2xl font-bold">Answers this round ({state.answers.length})</h2>
+          <div className="space-y-1">
+            {state.answers.map((a) => (
+              <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-ivory/10 py-1">
+                <span className="w-32 font-bold">{a.playerName}</span>
+                <span className="flex-1 font-mono">{a.typedText}</span>
+                <span className="w-40 text-right text-sm">
+                  {a.result ? (
+                    <>
+                      <span className={a.result === "correct" ? "text-emerald-400" : a.result === "close" ? "text-amber-300" : "text-crimson"}>
+                        {a.result}
+                      </span>{" "}
+                      {a.points} pts{a.secondsLeft !== null && ` · ${a.secondsLeft.toFixed(1)}s left`}
+                    </>
+                  ) : a.secondsLeft !== null ? (
+                    "locked in"
+                  ) : (
+                    "typing…"
+                  )}
+                </span>
+                {a.result && a.result !== "blank" && (a.result !== "correct" || a.accepted) && (
+                  <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => act("accept", { answerId: a.id })}>
+                    {a.accepted ? "Undo accept" : "Accept"}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="card p-5">
+        <h2 className="mb-3 font-display text-2xl font-bold">Leaderboard</h2>
+        {state.leaderboard.length === 0 && <p className="opacity-60">No players yet</p>}
+        {state.leaderboard.map((row) => (
+          <div key={row.playerId} className="flex justify-between border-b border-ivory/10 py-1">
+            <span>
+              <b className="inline-block w-14 text-gold">{ordinal(row.rank)}</b>
+              {row.name}
+            </span>
+            <span className="font-mono text-sm">
+              {row.points} pts · {row.correct} correct · {(row.totalTimeMs / 1000).toFixed(1)}s
+            </span>
+          </div>
+        ))}
+      </section>
+    </>
+  );
+}
+
+function PlayersTab({ state, act }: { state: AdminState; act: Act }) {
+  if (!state.session) return <p className="opacity-70">Create a game first.</p>;
+  return (
+    <section className="card p-5">
+      <h2 className="mb-1 font-display text-2xl font-bold">Players</h2>
+      <p className="mb-3 text-sm opacity-70">
+        Reset device lets someone whose phone died rejoin with the same name on another phone and keep their score.
+      </p>
+      {state.players.length === 0 && <p className="opacity-60">Nobody has joined yet.</p>}
+      {state.players.map((p) => (
+        <div key={p.id} className={`flex flex-wrap items-center gap-2 border-b border-ivory/10 py-2 ${p.kicked ? "opacity-50" : ""}`}>
+          <span className="flex-1 font-bold">
+            {p.name} {p.kicked && "(removed)"} {!p.hasDevice && !p.kicked && <span className="text-xs opacity-70">(no device)</span>}
+          </span>
+          {!p.kicked && (
+            <>
+              <button
+                className="btn btn-ghost px-3 py-1 text-sm"
+                onClick={() => {
+                  const name = prompt("New name", p.name);
+                  if (name) act("rename", { playerId: p.id, name });
+                }}
+              >
+                Rename
+              </button>
+              <button className="btn btn-ghost px-3 py-1 text-sm" onClick={() => act("reset-device", { playerId: p.id }, `Let ${p.name} rejoin from another phone?`)}>
+                Reset device
+              </button>
+              <button className="btn btn-red px-3 py-1 text-sm" onClick={() => act("kick", { playerId: p.id }, `Remove ${p.name} from the game?`)}>
+                Remove
+              </button>
+            </>
+          )}
+          {p.kicked && (
+            <button className="btn btn-ghost px-3 py-1 text-sm" onClick={() => act("unkick", { playerId: p.id })}>
+              Restore
+            </button>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+type Api = (path: string, init?: RequestInit) => Promise<unknown>;
+
+/** Shrink a photo in the browser (max 1200 px, JPEG) so uploads stay small and fast. */
+async function resizeImage(file: File): Promise<{ blob: Blob; w: number; h: number }> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+  const w = Math.round(bitmap.width * scale);
+  const h = Math.round(bitmap.height * scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, w, h);
+  const blob = await new Promise<Blob>((ok, bad) => canvas.toBlob((b) => (b ? ok(b) : bad(new Error("Could not read image"))), "image/jpeg", 0.88));
+  return { blob, w, h };
+}
+
+function FacesTab({ state, api, reload, setError }: { state: AdminState; api: Api; reload: () => Promise<void>; setError: (e: string | null) => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [answer, setAnswer] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const preview = answer.trim() ? buildPattern(answer) : null;
+  const photoUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+  useEffect(() => () => { if (photoUrl) URL.revokeObjectURL(photoUrl); }, [photoUrl]);
+
+  function pick(f: File | undefined | null) {
+    if (!f) return;
+    if (!f.type.startsWith("image/")) return setError("That file is not an image. Choose a JPG or PNG.");
+    setError(null);
+    setFile(f);
+  }
+
+  async function upload(e: React.FormEvent) {
+    e.preventDefault();
+    if (!file) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const { blob, w, h } = await resizeImage(file);
+      const form = new FormData();
+      form.append("file", new File([blob], "face.jpg", { type: "image/jpeg" }));
+      form.append("answer", answer);
+      form.append("imgW", String(w));
+      form.append("imgH", String(h));
+      await api("/api/admin/faces", { method: "POST", body: form });
+      setFile(null);
+      setAnswer("");
+      if (fileRef.current) fileRef.current.value = "";
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function patch(body: Record<string, unknown>) {
+    try {
+      await api("/api/admin/faces", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
+    }
+  }
+
+  async function move(i: number, dir: -1 | 1) {
+    const ids = state.faces.map((f) => f.id);
+    const j = i + dir;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    await patch({ order: ids });
+  }
+
+  async function remove(f: AdminFace) {
+    if (!confirm(`Delete ${f.answer}?`)) return;
+    try {
+      await api(`/api/admin/faces?id=${f.id}`, { method: "DELETE" });
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
+    }
+  }
+
+  return (
+    <>
+      <form onSubmit={upload} className="card space-y-3 p-5">
+        <h2 className="font-display text-2xl font-bold">Add a face</h2>
+        <label
+          onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files?.[0]); }}
+          className={`flex cursor-pointer items-center gap-4 rounded-2xl border-2 border-dashed p-4 transition ${
+            dragging ? "border-yellow-300 bg-yellow-300/10" : "border-white/25 hover:border-yellow-300/70 hover:bg-white/5"
+          }`}
+        >
+          <input ref={fileRef} type="file" accept="image/*" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
+          {photoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- local preview of the chosen file
+            <img src={photoUrl} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover" />
+          ) : (
+            <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-white/10 text-4xl">📷</span>
+          )}
+          <span className="min-w-0">
+            <span className="block text-lg font-semibold">{file ? "Photo chosen ✓" : "Click to choose a photo"}</span>
+            <span className="block truncate text-sm opacity-70">{file ? `${file.name} · click to change` : "or drag and drop it here (JPG or PNG)"}</span>
+          </span>
+        </label>
+        <input className="input" placeholder="Official spelling, e.g. Leonardo DiCaprio" value={answer} onChange={(e) => setAnswer(e.target.value)} />
+        {preview && (
+          <p className="text-sm opacity-80">
+            Boxes: {preview.pattern.map((w) => w.map((c) => (c.k === "F" ? c.c : "□")).join("")).join("  ")} ({preview.letters.length} letters)
+          </p>
+        )}
+        <button className="btn btn-gold" disabled={!file || !answer.trim() || uploading}>
+          {uploading ? "Uploading…" : "Add face"}
+        </button>
+        <p className="text-sm opacity-70">
+          After adding, drag a box around the eyes on the photo below. Faces play in this order; tie-break faces come from the unused ones at the end.
+        </p>
+      </form>
+      {state.faces.map((f, i) => (
+        <FaceCard
+          key={f.id}
+          face={f}
+          index={i}
+          used={state.usedFaceIds.includes(f.id)}
+          onPatch={(body) => patch({ id: f.id, ...body })}
+          onMove={(d) => move(i, d)}
+          onDelete={() => remove(f)}
+        />
+      ))}
+    </>
+  );
+}
+
+function FaceCard({
+  face,
+  index,
+  used,
+  onPatch,
+  onMove,
+  onDelete,
+}: {
+  face: AdminFace;
+  index: number;
+  used: boolean;
+  onPatch: (body: Record<string, unknown>) => void;
+  onMove: (dir: -1 | 1) => void;
+  onDelete: () => void;
+}) {
+  const [crop, setCrop] = useState<Crop>(face.eyes_crop);
+  const [answer, setAnswer] = useState(face.answer);
+  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  // Follow the saved crop when it changes on the server, but never while the host is dragging
+  // (the page refreshes every 2 s, which used to reset the box mid-drag).
+  const savedKey = JSON.stringify(face.eyes_crop);
+  const [seenKey, setSeenKey] = useState(savedKey);
+  if (savedKey !== seenKey && !dragStart) {
+    setSeenKey(savedKey);
+    setCrop(face.eyes_crop);
+  }
+
+  const point = (e: React.PointerEvent) => {
+    const r = box.current!.getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+  };
+
+  return (
+    <section className={`card grid gap-4 p-4 md:grid-cols-[300px_1fr] ${used ? "opacity-60" : ""}`}>
+      <div>
+        <div
+          ref={box}
+          className="relative cursor-crosshair touch-none select-none overflow-hidden rounded-xl"
+          onPointerDown={(e) => {
+            (e.target as HTMLElement).setPointerCapture(e.pointerId);
+            const start = point(e);
+            setDragStart(start);
+            setCrop({ ...start, w: 0, h: 0 });
+          }}
+          onPointerMove={(e) => {
+            if (!dragStart) return;
+            const p = point(e);
+            const s = dragStart;
+            setCrop({ x: Math.min(s.x, p.x), y: Math.min(s.y, p.y), w: Math.abs(p.x - s.x), h: Math.abs(p.y - s.y) });
+          }}
+          onPointerUp={() => {
+            setDragStart(null);
+            if (crop.w > 0.02 && crop.h > 0.02) onPatch({ eyes_crop: crop });
+            else setCrop(face.eyes_crop);
+          }}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={face.image_url} alt={face.answer} className="pointer-events-none w-full" draggable={false} />
+          <div
+            className="pointer-events-none absolute border-2 border-gold shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]"
+            style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }}
+          />
+        </div>
+        <p className="mt-1 text-xs opacity-60">Drag on the photo to frame the eyes</p>
+      </div>
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <span className="font-display text-2xl font-bold text-gold">#{index + 1}</span>
+          {used && <span className="rounded-full bg-ivory/15 px-2 text-xs">used this game</span>}
+          <span className="ml-auto flex gap-1">
+            <button className="btn btn-ghost px-3 py-1" onClick={() => onMove(-1)} aria-label="Move up">
+              ↑
+            </button>
+            <button className="btn btn-ghost px-3 py-1" onClick={() => onMove(1)} aria-label="Move down">
+              ↓
+            </button>
+            <button className="btn btn-red px-3 py-1" onClick={onDelete}>
+              Delete
+            </button>
+          </span>
+        </div>
+        <input
+          className="input"
+          value={answer}
+          onChange={(e) => setAnswer(e.target.value)}
+          onBlur={() => answer.trim() !== face.answer && onPatch({ answer })}
+        />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={face.show_full_photo} onChange={(e) => onPatch({ show_full_photo: e.target.checked })} />
+          Show the full photo instead of just the eyes
+        </label>
+        <p className="text-xs uppercase tracking-widest opacity-60">Big-screen preview</p>
+        <EyesImage url={face.image_url} crop={crop.w > 0 ? crop : face.eyes_crop} imgW={face.img_w} imgH={face.img_h} full={face.show_full_photo} className="max-h-40 w-full" />
+      </div>
+    </section>
+  );
+}

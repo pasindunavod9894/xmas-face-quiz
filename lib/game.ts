@@ -1,0 +1,435 @@
+// Server-side game logic: reading state, scoring rounds, building what each screen sees.
+import { db } from "./supabase";
+import { letterCount, revealedHints, typedToText, type Pattern } from "./name";
+import { buildLeaderboard, evaluate, tiedForFirst, type LeaderRow, type Result } from "./scoring";
+import type { AdminState, Crop, Phase, PlayerState, RoundInfo, ScreenState } from "./types";
+
+/** Answers are accepted for this long after the timer hits zero (network lag). */
+export const GRACE_MS = 2000;
+/** "Get ready" countdown before typing starts. */
+export const READY_MS = 3000;
+
+export type SessionRow = {
+  id: string;
+  join_code: string;
+  phase: "lobby" | "question" | "final";
+  round_index: number;
+  current_round_id: string | null;
+  round_started_at: string | null;
+  round_ends_at: string | null;
+  round_seconds: number;
+  close_rule: boolean;
+  active: boolean;
+};
+
+export type RoundRow = {
+  id: string;
+  session_id: string;
+  round_index: number;
+  face_id: string | null;
+  answer_text: string;
+  pattern: Pattern;
+  letters: string[];
+  hint_plan: number[][];
+  started_at: string;
+  ends_at: string;
+  sudden_death: boolean;
+  eligible: string[] | null;
+  scored_at: string | null;
+};
+
+export type PlayerRow = {
+  id: string;
+  session_id: string;
+  display_name: string;
+  name_key: string;
+  device_token: string | null;
+  kicked: boolean;
+  joined_at: string;
+};
+
+export type AnswerRow = {
+  id: string;
+  round_id: string;
+  player_id: string;
+  draft: string[] | null;
+  final: string[] | null;
+  submitted_at: string | null;
+  ms_left: number | null;
+  result: Result | null;
+  points: number;
+  accepted: boolean;
+};
+
+export type FaceRow = {
+  id: string;
+  answer: string;
+  image_path: string;
+  image_url: string;
+  img_w: number;
+  img_h: number;
+  eyes_crop: Crop;
+  show_full_photo: boolean;
+  sort_order: number;
+};
+
+const t = (iso: string | null) => (iso ? Date.parse(iso) : 0);
+
+function must<T>(res: { data: T | null; error: { message: string } | null }): T {
+  if (res.error) throw new Error(res.error.message);
+  return res.data as T;
+}
+
+export function nameKey(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function cleanName(name: unknown): string {
+  return typeof name === "string" ? name.trim().replace(/\s+/g, " ") : "";
+}
+
+export async function getSession(code?: string | null): Promise<SessionRow | null> {
+  let q = db().from("sessions").select("*").eq("active", true);
+  if (code) q = q.eq("join_code", code.trim().toUpperCase());
+  const rows = must(await q.order("created_at", { ascending: false }).limit(1));
+  return (rows as SessionRow[])[0] ?? null;
+}
+
+export async function getRound(id: string | null): Promise<RoundRow | null> {
+  if (!id) return null;
+  return must(await db().from("rounds").select("*").eq("id", id).maybeSingle()) as RoundRow | null;
+}
+
+export async function getFaces(): Promise<FaceRow[]> {
+  return must(
+    await db()
+      .from("faces")
+      .select("*")
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+  ) as FaceRow[];
+}
+
+export async function getRounds(sessionId: string): Promise<RoundRow[]> {
+  return must(
+    await db().from("rounds").select("*").eq("session_id", sessionId).order("created_at"),
+  ) as RoundRow[];
+}
+
+export async function getPlayers(sessionId: string): Promise<PlayerRow[]> {
+  return must(
+    await db().from("players").select("*").eq("session_id", sessionId).order("joined_at"),
+  ) as PlayerRow[];
+}
+
+export async function getAnswers(roundIds: string[]): Promise<AnswerRow[]> {
+  if (roundIds.length === 0) return [];
+  return must(await db().from("answers").select("*").in("round_id", roundIds)) as AnswerRow[];
+}
+
+export function derivePhase(session: SessionRow | null, round: RoundRow | null, now: number): Phase {
+  if (!session) return "lobby";
+  if (session.phase === "final") return "final";
+  if (session.phase === "lobby" || !round) return "lobby";
+  const s = t(round.started_at);
+  const e = t(round.ends_at);
+  if (now < s) return "ready";
+  if (now < e) return "typing";
+  if (now < e + GRACE_MS) return "closing";
+  return "results";
+}
+
+/** Score a finished round once (safe to call repeatedly / concurrently: results are deterministic). */
+export async function ensureScored(session: SessionRow, round: RoundRow, force = false): Promise<RoundRow> {
+  if (round.scored_at && !force) return round;
+  if (Date.now() < t(round.ends_at) + GRACE_MS) return round;
+  const answers = await getAnswers([round.id]);
+  const roundMs = session.round_seconds * 1000;
+  await Promise.all(
+    answers.map((a) => {
+      const submitted = a.final !== null;
+      const { result, points } = evaluate({
+        typed: (a.final ?? a.draft ?? []) as string[],
+        letters: round.letters,
+        msLeft: submitted ? (a.ms_left ?? 0) : 0,
+        roundMs,
+        closeRule: session.close_rule,
+        accepted: a.accepted,
+        hintIndexes: round.hint_plan.flat(),
+      });
+      return db()
+        .from("answers")
+        .update({ result, points, ms_left: submitted ? a.ms_left : 0 })
+        .eq("id", a.id);
+    }),
+  );
+  const scoredAt = new Date(Date.now()).toISOString();
+  await db().from("rounds").update({ scored_at: scoredAt }).eq("id", round.id);
+  return { ...round, scored_at: scoredAt };
+}
+
+/** Leaderboard over all scored, non-sudden-death rounds (optionally leaving one round out). */
+export async function loadLeaderboard(
+  session: SessionRow,
+  opts: { excludeRoundId?: string; rounds?: RoundRow[]; players?: PlayerRow[] } = {},
+): Promise<LeaderRow[]> {
+  const now = Date.now();
+  const rounds = await Promise.all(
+    (opts.rounds ?? (await getRounds(session.id))).map((r) =>
+      !r.scored_at && now >= t(r.ends_at) + GRACE_MS ? ensureScored(session, r) : r,
+    ),
+  );
+  const players = (opts.players ?? (await getPlayers(session.id))).filter((p) => !p.kicked);
+  const counted = rounds.filter((r) => !r.sudden_death && r.id !== opts.excludeRoundId);
+  const answers = await getAnswers(counted.map((r) => r.id));
+  const sudden = rounds.filter((r) => r.sudden_death && r.scored_at).at(-1);
+  let winner: string | null = null;
+  if (sudden) {
+    const sAnswers = (await getAnswers([sudden.id]))
+      .filter((a) => a.result === "correct" && a.submitted_at && (sudden.eligible ?? []).includes(a.player_id))
+      .sort((a, b) => t(a.submitted_at) - t(b.submitted_at));
+    winner = sAnswers[0]?.player_id ?? null;
+  }
+  return buildLeaderboard(
+    players.map((p) => ({ id: p.id, name: p.display_name })),
+    answers.map((a) => ({
+      playerId: a.player_id,
+      result: a.result,
+      points: a.points,
+      msLeft: a.ms_left ?? 0,
+    })),
+    session.round_seconds * 1000,
+    winner,
+  );
+}
+
+function roundInfo(round: RoundRow, rounds: RoundRow[], totalFaces: number, now: number): RoundInfo {
+  const normalRounds = rounds.filter((r) => !r.sudden_death);
+  return {
+    id: round.id,
+    number: round.sudden_death ? 0 : normalRounds.findIndex((r) => r.id === round.id) + 1,
+    totalFaces,
+    pattern: round.pattern,
+    letterCount: letterCount(round.pattern),
+    startedAt: t(round.started_at),
+    endsAt: t(round.ends_at),
+    hints: revealedHints(round.hint_plan, round.letters, t(round.ends_at), now),
+    suddenDeath: round.sudden_death,
+  };
+}
+
+function sessionInfo(s: SessionRow) {
+  return { id: s.id, code: s.join_code, roundSeconds: s.round_seconds };
+}
+
+// ---------------------------------------------------------------- player phone
+
+export async function playerState(code: string, token: string): Promise<PlayerState> {
+  const now = Date.now();
+  const session = await getSession(code);
+  if (!session) {
+    return { serverNow: now, phase: "lobby", session: null, me: null, round: null, myAnswer: null, results: null, error: "no-game" };
+  }
+  const meRow = token
+    ? ((must(
+        await db().from("players").select("*").eq("session_id", session.id).eq("device_token", token).maybeSingle(),
+      ) as PlayerRow | null) ?? null)
+    : null;
+  let round = await getRound(session.current_round_id);
+  const phase = derivePhase(session, round, now);
+  if (round && phase === "results") round = await ensureScored(session, round);
+
+  const base: PlayerState = {
+    serverNow: now,
+    phase,
+    session: sessionInfo(session),
+    me: meRow ? { id: meRow.id, name: meRow.display_name, kicked: meRow.kicked } : null,
+    round: null,
+    myAnswer: null,
+    results: null,
+  };
+  if (!meRow || meRow.kicked || !round || phase === "lobby") return base;
+
+  const [rounds, faces, players] = await Promise.all([getRounds(session.id), getFaces(), getPlayers(session.id)]);
+  const info = roundInfo(round, rounds, faces.length, now);
+  const eligible = round.eligible ?? [];
+  base.round = {
+    ...info,
+    canAnswer: !round.sudden_death || eligible.includes(meRow.id),
+    eligibleNames: players.filter((p) => eligible.includes(p.id)).map((p) => p.display_name),
+  };
+  const mine = must(
+    await db().from("answers").select("*").eq("round_id", round.id).eq("player_id", meRow.id).maybeSingle(),
+  ) as AnswerRow | null;
+  base.myAnswer = mine
+    ? { letters: (mine.final ?? mine.draft ?? []) as string[], submitted: mine.final !== null }
+    : { letters: [], submitted: false };
+
+  if (phase === "results" || phase === "final") {
+    const board = await loadLeaderboard(session, { rounds, players });
+    const row = board.find((r) => r.playerId === meRow.id);
+    base.results = {
+      answer: round.answer_text,
+      result: mine?.result ?? (phase === "results" ? "blank" : null),
+      points: mine?.points ?? 0,
+      typedText: mine ? typedToText(round.pattern, (mine.final ?? mine.draft ?? []) as string[]) : null,
+      rank: row?.rank ?? null,
+      totalPoints: row?.points ?? 0,
+      playerCount: board.length,
+    };
+  }
+  return base;
+}
+
+// ---------------------------------------------------------------- big screen
+
+export async function screenState(code?: string | null): Promise<ScreenState> {
+  const now = Date.now();
+  const session = await getSession(code);
+  if (!session) {
+    return { serverNow: now, phase: "lobby", session: null, players: [], round: null, results: null, leaderboard: [], error: "no-game" };
+  }
+  let round = await getRound(session.current_round_id);
+  const phase = derivePhase(session, round, now);
+  if (round && phase === "results") round = await ensureScored(session, round);
+  const [players, rounds, faces] = await Promise.all([getPlayers(session.id), getRounds(session.id), getFaces()]);
+  const active = players.filter((p) => !p.kicked);
+
+  const state: ScreenState = {
+    serverNow: now,
+    phase,
+    session: sessionInfo(session),
+    players: active.map((p) => ({ id: p.id, name: p.display_name })),
+    round: null,
+    results: null,
+    leaderboard: [],
+  };
+
+  if (round && phase !== "lobby") {
+    const face = faces.find((f) => f.id === round!.face_id) ?? null;
+    const answers = await getAnswers([round.id]);
+    const eligible = round.eligible ?? [];
+    state.round = {
+      ...roundInfo(round, rounds, faces.length, now),
+      imageUrl: face?.image_url ?? null,
+      imgW: face?.img_w ?? 1000,
+      imgH: face?.img_h ?? 1000,
+      crop: face?.eyes_crop ?? { x: 0, y: 0, w: 1, h: 1 },
+      showFull: face?.show_full_photo ?? false,
+      answered: answers.filter((a) => a.final !== null).length,
+      eligibleNames: active.filter((p) => eligible.includes(p.id)).map((p) => p.display_name),
+    };
+    if (phase === "results" || phase === "final") {
+      const names = new Map(players.map((p) => [p.id, p.display_name]));
+      const roundMs = session.round_seconds * 1000;
+      const good = answers.filter((a) => a.result === "correct" || a.result === "close");
+      state.results = {
+        answer: round.answer_text,
+        answeredCount: answers.filter((a) => a.result && a.result !== "blank").length,
+        correctCount: good.length,
+        fastest: good
+          .filter((a) => names.has(a.player_id) && !players.find((p) => p.id === a.player_id)?.kicked)
+          .sort((a, b) => (b.ms_left ?? 0) - (a.ms_left ?? 0) || t(a.submitted_at) - t(b.submitted_at))
+          .slice(0, 5)
+          .map((a) => ({
+            name: names.get(a.player_id)!,
+            seconds: Math.max(0, (roundMs - (a.ms_left ?? 0)) / 1000),
+            points: a.points,
+            result: a.result as Result,
+          })),
+      };
+    }
+  }
+
+  if (phase === "results" || phase === "final") {
+    const board = await loadLeaderboard(session, { rounds, players });
+    const prev =
+      phase === "results" && round && !round.sudden_death
+        ? await loadLeaderboard(session, { rounds, players, excludeRoundId: round.id })
+        : null;
+    const prevRank = new Map(prev?.map((r) => [r.playerId, r.rank]) ?? []);
+    state.leaderboard = board.map((r) => ({ ...r, prevRank: prevRank.get(r.playerId) ?? null }));
+  }
+  return state;
+}
+
+// ---------------------------------------------------------------- admin
+
+export async function adminState(): Promise<AdminState> {
+  const now = Date.now();
+  const faces = await getFaces();
+  const session = await getSession();
+  const base: AdminState = {
+    serverNow: now,
+    phase: "lobby",
+    session: null,
+    faces: faces.map((f) => ({
+      id: f.id,
+      answer: f.answer,
+      image_url: f.image_url,
+      img_w: f.img_w,
+      img_h: f.img_h,
+      eyes_crop: f.eyes_crop,
+      show_full_photo: f.show_full_photo,
+      sort_order: f.sort_order,
+    })),
+    usedFaceIds: [],
+    nextFace: faces[0] ? { id: faces[0].id, answer: faces[0].answer } : null,
+    players: [],
+    round: null,
+    answers: [],
+    leaderboard: [],
+    tiedForFirst: [],
+  };
+  if (!session) return base;
+
+  let round = await getRound(session.current_round_id);
+  const phase = derivePhase(session, round, now);
+  if (round && phase === "results") round = await ensureScored(session, round);
+  const [players, rounds] = await Promise.all([getPlayers(session.id), getRounds(session.id)]);
+  const used = new Set(rounds.map((r) => r.face_id).filter(Boolean) as string[]);
+  const next = faces.find((f) => !used.has(f.id)) ?? null;
+  const board = await loadLeaderboard(session, { rounds, players });
+  const names = new Map(players.map((p) => [p.id, p.display_name]));
+
+  base.phase = phase;
+  base.session = {
+    id: session.id,
+    code: session.join_code,
+    roundSeconds: session.round_seconds,
+    closeRule: session.close_rule,
+    roundIndex: session.round_index,
+  };
+  base.usedFaceIds = [...used];
+  base.nextFace = next ? { id: next.id, answer: next.answer } : null;
+  base.players = players.map((p) => ({
+    id: p.id,
+    name: p.display_name,
+    kicked: p.kicked,
+    hasDevice: !!p.device_token,
+  }));
+  base.leaderboard = board;
+  base.tiedForFirst = tiedForFirst(board).map((r) => ({ id: r.playerId, name: r.name }));
+  if (round) {
+    base.round = {
+      id: round.id,
+      answer: round.answer_text,
+      suddenDeath: round.sudden_death,
+      startedAt: t(round.started_at),
+      endsAt: t(round.ends_at),
+    };
+    const answers = await getAnswers([round.id]);
+    base.answers = answers
+      .map((a) => ({
+        id: a.id,
+        playerName: names.get(a.player_id) ?? "?",
+        typedText: typedToText(round!.pattern, (a.final ?? a.draft ?? []) as string[]),
+        result: a.result,
+        points: a.points,
+        accepted: a.accepted,
+        secondsLeft: a.final !== null && a.ms_left !== null ? a.ms_left / 1000 : null,
+      }))
+      .sort((a, b) => b.points - a.points || a.playerName.localeCompare(b.playerName));
+  }
+  return base;
+}
