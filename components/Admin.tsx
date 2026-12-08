@@ -110,6 +110,15 @@ function GameTab({ state, now, act, busy }: { state: AdminState; now: number; ac
     return (
       <section className="card space-y-4 p-5">
         <h2 className="font-display text-2xl font-bold">Start a new game</h2>
+        {state.teamCount === 0 && (
+          <p className="rounded-xl bg-amber-400/20 p-3 text-sm">
+            Players join in teams.{" "}
+            <a className="font-bold text-gold underline" href="/qr-generator" target="_blank">
+              Create the teams and their QR codes
+            </a>{" "}
+            before the party.
+          </p>
+        )}
         <p className="opacity-80">Add faces in the Faces tab first. Then create a game and open the big screen on the projector.</p>
         <label className="flex items-center gap-3">
           Seconds per round
@@ -123,11 +132,21 @@ function GameTab({ state, now, act, busy }: { state: AdminState; now: number; ac
   }
   const r = state.round;
   const msLeft = r ? r.endsAt - now : 0;
+  const noTeams = state.teamCount === 0 && (
+    <p className="rounded-xl bg-amber-400/20 p-3 text-sm">
+      Nobody can join yet: every player joins a team.{" "}
+      <a className="font-bold text-gold underline" href="/qr-generator" target="_blank">
+        Create the teams and their QR codes
+      </a>
+      .
+    </p>
+  );
   const running = state.phase === "ready" || state.phase === "typing";
   const usedCount = state.usedFaceIds.length;
   return (
     <>
       <section className="card space-y-4 p-5">
+        {noTeams}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm opacity-70">Join code</p>

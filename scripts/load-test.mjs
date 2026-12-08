@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Load test: 50 fake players join, poll like real phones, type and submit answers.
+// Load test: 50 fake players join (spread over your teams; make at least one in /qr-generator), poll like real phones, type and submit answers.
 //
 //   node scripts/load-test.mjs --url https://your-app.vercel.app --password YOUR_HOST_PASSWORD
 //
@@ -49,14 +49,18 @@ async function req(path, body, host = false) {
 const host = (action, extra = {}) => req("/api/admin/action", { action, ...extra }, true);
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-// Once the host has made teams, every player must join one: spread the bots over them.
+// Every player joins a team: spread the bots over the teams made in /qr-generator.
 let teamCodes = null;
 
 async function bot(i, code, stop) {
   const name = `Bot ${i + 1}`;
   teamCodes ??= req("/api/teams").then((r) => (r.json.teams ?? []).map((t) => t.code));
   const teams = await teamCodes;
-  const j = await req("/api/join", { code, name, team: teams.length ? teams[i % teams.length] : undefined });
+  if (teams.length === 0) {
+    if (i === 0) console.log("No teams yet: create at least one in /qr-generator first.");
+    return;
+  }
+  const j = await req("/api/join", { code, name, team: teams[i % teams.length] });
   if (j.status !== 200) {
     console.log(`${name} could not join: ${j.json.error}`);
     return;

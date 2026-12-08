@@ -1,8 +1,8 @@
-// POST /api/join { team?, code?, name, token? } → { token, name, code, team }
-// `team` is the team code from the team's QR link (/join?team=…). It joins the active game.
-// Once the host has made teams, every player must join a team.
+// POST /api/join { team, code?, name, token? } → { token, name, code, team }
+// `team` is the team code from the team's QR link (/join?team=…). Every player joins a team.
+// It joins the active game (or the game with `code`, when given).
 import { randomUUID } from "node:crypto";
-import { cleanName, getSession, getTeamByCode, getTeams, nameKey, type PlayerRow } from "@/lib/game";
+import { cleanName, getSession, getTeamByCode, nameKey, type PlayerRow } from "@/lib/game";
 import { fail, handle, json } from "@/lib/http";
 import { db } from "@/lib/supabase";
 
@@ -11,9 +11,9 @@ export const POST = handle(async (req: Request) => {
   const code = String(body.code ?? "").trim();
   const teamCode = typeof body.team === "string" ? body.team : "";
 
-  const team = teamCode ? await getTeamByCode(teamCode) : null;
-  if (teamCode && !team) return fail("This team QR code is not valid any more. Ask the host for your team's QR code.", 404);
-  if (!team && (await getTeams()).length > 0) return fail("Pick your team.", 400);
+  if (!teamCode) return fail("Pick your team.", 400);
+  const team = await getTeamByCode(teamCode);
+  if (!team) return fail("This team QR code is not valid any more. Ask the host for your team's QR code.", 404);
 
   // A team QR joins whichever game is running; a typed code joins that game.
   const session = await getSession(code || null);
@@ -27,7 +27,7 @@ export const POST = handle(async (req: Request) => {
   const key = nameKey(name);
   const token: string = typeof body.token === "string" ? body.token : "";
   const ok = (t: string, p: { display_name: string }) =>
-    json({ token: t, name: p.display_name, code: session.join_code, team: team?.name ?? null });
+    json({ token: t, name: p.display_name, code: session.join_code, team: team.name });
 
   const { data: existing } = await db()
     .from("players")
@@ -57,7 +57,7 @@ export const POST = handle(async (req: Request) => {
   const fresh = randomUUID();
   const { error } = await db()
     .from("players")
-    .insert({ session_id: session.id, display_name: name, name_key: key, device_token: fresh, team_id: team?.id ?? null });
+    .insert({ session_id: session.id, display_name: name, name_key: key, device_token: fresh, team_id: team.id });
   if (error) {
     if (error.code === "23505") return fail(`"${name}" was just taken. Try another name.`, 409);
     throw new Error(error.message);

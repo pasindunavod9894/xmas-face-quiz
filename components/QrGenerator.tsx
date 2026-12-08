@@ -208,12 +208,9 @@ function TeamCard({
         </button>
         <button
           className="btn btn-red px-3 py-1 text-sm"
-          disabled={busy}
-          onClick={() =>
-            confirm(
-              `Delete ${team.name}? Its QR code stops working${team.members ? ` and its ${team.members} players stay in the game without a team` : ""}.`,
-            ) && onDelete()
-          }
+          disabled={busy || team.members > 0}
+          title={team.members ? "Teams with players in the current game cannot be deleted" : undefined}
+          onClick={() => confirm(`Delete ${team.name}? Its QR code stops working.`) && onDelete()}
         >
           Delete
         </button>

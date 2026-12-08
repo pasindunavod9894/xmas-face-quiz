@@ -1,7 +1,6 @@
 "use client";
 // The big screen on the projector: lobby with QR, the eyes + boxes during a round, results, final leaderboard.
 import confetti from "canvas-confetti";
-import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useMemo, useState } from "react";
 import Boxes from "@/components/Boxes";
 import { EyesImage, Loader, Ring, Snow, baubleColour } from "@/components/Visuals";
@@ -36,12 +35,12 @@ export default function Screen({ code }: { code: string | null }) {
       </Shell>
     );
   }
-  const joinUrl = `${origin}/join?code=${data.session.code}`;
+  const host = origin.replace(/^https?:\/\//, "");
   const t = now();
 
   return (
     <Shell>
-      {data.phase === "lobby" && <Lobby data={data} joinUrl={joinUrl} />}
+      {data.phase === "lobby" && <Lobby data={data} host={host} />}
       {data.phase === "ready" && data.round && <Ready data={data} msLeft={data.round.startedAt - t} />}
       {(data.phase === "typing" || data.phase === "closing") && data.round && (
         <Question data={data} msLeft={data.round.endsAt - t} />
@@ -50,16 +49,7 @@ export default function Screen({ code }: { code: string | null }) {
       {data.phase === "final" && <Final data={data} />}
       {data.phase !== "lobby" && data.phase !== "final" && (
         <div className="fixed bottom-4 right-5 flex items-center gap-3 rounded-xl bg-black/40 px-3 py-2 text-sm">
-          {data.teamsEnabled ? (
-            <span className="opacity-80">Late? Scan your team&apos;s QR code to join</span>
-          ) : (
-            <>
-              {origin && <QRCodeSVG value={joinUrl} size={56} bgColor="transparent" fgColor="#F5F1E6" />}
-              <span className="opacity-80">
-                Late? Join with code <b className="font-mono text-gold">{data.session.code}</b>
-              </span>
-            </>
-          )}
+          <span className="opacity-80">Late? Scan your team&apos;s QR code to join</span>
         </div>
       )}
     </Shell>
@@ -84,50 +74,11 @@ function Title() {
   );
 }
 
-function Lobby({ data, joinUrl }: { data: ScreenState; joinUrl: string }) {
-  if (data.teamsEnabled) return <TeamLobby data={data} joinUrl={joinUrl} />;
-  return (
-    <div className="grid flex-1 grid-cols-[auto_1fr] items-center gap-[4vw]">
-      <div className="flex flex-col items-center gap-5">
-        <Title />
-        <p className="text-xl opacity-80">Scan to join the Christmas quiz</p>
-        <div className="rounded-3xl bg-ivory p-5 shadow-[0_0_80px_rgba(212,175,55,0.35)]">
-          <QRCodeSVG value={joinUrl} size={Math.round(Math.min(typeof window !== "undefined" ? window.innerHeight : 800, 900) * 0.42)} bgColor="#F5F1E6" fgColor="#0B1F1A" />
-        </div>
-        <p className="text-2xl">
-          or go to <span className="font-mono text-gold">{joinUrl.replace(/^https?:\/\//, "").split("/")[0]}</span> · code{" "}
-          <span className="font-mono text-4xl font-extrabold tracking-widest text-gold">{data.session!.code}</span>
-        </p>
-      </div>
-      <div className="card flex h-[78vh] flex-col p-6">
-        <div className="mb-4 flex items-baseline justify-between">
-          <h2 className="font-display text-4xl font-bold">Players</h2>
-          <span className="font-display text-5xl font-extrabold text-gold">{data.players.length}</span>
-        </div>
-        <div className="flex flex-wrap content-start gap-3 overflow-hidden">
-          {data.players.map((p, i) => (
-            <span
-              key={p.id}
-              className="pop-in rounded-full px-4 py-2 text-xl font-bold text-pine"
-              style={{ background: baubleColour(i) }}
-            >
-              {p.name}
-            </span>
-          ))}
-          {data.players.length === 0 && <p className="text-xl opacity-60">Waiting for the first player…</p>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Lobby when the host has made teams: players scan their own team's QR code. */
-function TeamLobby({ data, joinUrl }: { data: ScreenState; joinUrl: string }) {
-  // Every team gets a card (even before anyone joins), newest players first.
+/** Lobby: players scan their own team's QR code. Every team gets a card (even before anyone joins), newest players first. */
+function Lobby({ data, host }: { data: ScreenState; host: string }) {
   const groups = new Map<string, string[]>(data.teams.map((t) => [t, []]));
   for (const p of [...data.players].reverse()) {
-    const key = p.team ?? "No team";
-    groups.set(key, [...(groups.get(key) ?? []), p.name]);
+    if (p.team) groups.get(p.team)?.push(p.name);
   }
   const cards = [...groups.entries()];
   // Cards share the panel evenly; each shows as many names as fit and a "+N more" chip for the rest.
@@ -136,7 +87,6 @@ function TeamLobby({ data, joinUrl }: { data: ScreenState; joinUrl: string }) {
   const rows = Math.ceil(n / cols);
   const perCard = n === 1 ? 48 : Math.max(4, Math.floor(48 / n));
   const small = n > 4;
-  const host = joinUrl.replace(/^https?:\/\//, "").split("/")[0];
   return (
     <div className="grid flex-1 grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-center gap-[4vw]">
       <div className="flex flex-col items-center gap-6 text-center">
@@ -151,7 +101,10 @@ function TeamLobby({ data, joinUrl }: { data: ScreenState; joinUrl: string }) {
       <div className="card flex h-[78vh] flex-col p-6">
         <div className="mb-4 flex items-baseline justify-between">
           <h2 className="font-display text-4xl font-bold">
-            Players <span className="text-2xl font-normal opacity-60">in {data.teams.length} teams</span>
+            Players{" "}
+            <span className="text-2xl font-normal opacity-60">
+              in {data.teams.length} {data.teams.length === 1 ? "team" : "teams"}
+            </span>
           </h2>
           <span className="font-display text-5xl font-extrabold text-gold">{data.players.length}</span>
         </div>
@@ -159,6 +112,7 @@ function TeamLobby({ data, joinUrl }: { data: ScreenState; joinUrl: string }) {
           className="grid min-h-0 flex-1 gap-3"
           style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
         >
+          {cards.length === 0 && <p className="text-xl opacity-60">Waiting for the host to create the teams…</p>}
           {cards.map(([team, names], ti) => {
             const shown = names.length > perCard ? names.slice(0, perCard - 1) : names;
             const more = names.length - shown.length;

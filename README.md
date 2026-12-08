@@ -15,7 +15,7 @@ Designed for about **50 players** on Supabase's free plan. The full plan is in [
 | Page | Who | What |
 | --- | --- | --- |
 | `/` | Laptop on the projector | Lobby (players by team), the eyes + countdown + hint boxes, results, top-10 leaderboards, final podium |
-| `/join` | Players' phones | Opened from a team QR (`/join?team=CODE`): enter a name. Without a QR: pick the team from a list |
+| `/join` | Players' phones | Opened from a team QR (`/join?team=CODE`): enter a name. Without a QR: pick the team from a list. Every player is in a team |
 | `/play` | Players' phones | Letter boxes, timer, Submit; results and rank |
 | `/admin` | Host (password) | Start rounds, end early, final leaderboard, sudden death, players, faces setup |
 | `/qr-generator` | Host (password) | Create teams, get each team's QR code: download as PNG, or print them all |
@@ -29,8 +29,9 @@ npm install
 npm run demo
 ```
 
-Open http://localhost:3000/admin (password `demo`), add a couple of photos in **Faces**, press **Create game**,
-then open http://localhost:3000 for the big screen and http://localhost:3000/join on a phone (same Wi-Fi, use your
+Open http://localhost:3000/admin (password `demo`), add a couple of photos in **Faces**, create a team or two in
+http://localhost:3000/qr-generator, press **Create game**, then open http://localhost:3000 for the big screen and
+http://localhost:3000/join on a phone (same Wi-Fi, use your
 Mac's IP address instead of `localhost`). Demo mode keeps everything in memory: it is wiped when you stop it.
 
 ## 2. Set up Supabase (free, about 10 minutes)
@@ -71,7 +72,7 @@ Same pages as above, now saved in Supabase.
 1. **Teams:** open `/qr-generator` **on the live site address** (QR codes made on `localhost` don't work on phones),
    type each team's name and press **Create QR code**. Print them (**Print all**) or send each team its PNG.
    Team codes keep working across games, so you only do this once. Renaming a team keeps its QR code;
-   deleting a team makes its QR code stop working.
+   deleting a team makes its QR code stop working (only possible while the team has no players in the current game).
 2. **Faces:** in `/admin → Faces`, upload each photo, type the **official spelling** (the boxes follow it exactly,
    so pick the common one: "Messi" vs "Lionel Messi"), and drag a box around the eyes. Keep one spare face at the end
    for a possible sudden-death tie-break. Untick nothing else: the defaults match the plan.
@@ -132,7 +133,8 @@ tests/                  unit tests and full-game tests (in-memory database)
 
 - **Upgrading an existing Supabase project:** run [`supabase/schema.sql`](supabase/schema.sql) again. It adds the
   `teams` table and the `players.team_id` column, and leaves your faces and old games alone.
-- If no teams exist, the game works as before: one QR code on the big screen and no Team tab.
+- Every player must be in a team: nobody can join until at least one team exists, and a team cannot be deleted
+  while it has players in the current game.
 
 - Supabase pauses free projects after about a week with no activity. Open the dashboard and play a test game the
   day before the party.

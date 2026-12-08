@@ -14,7 +14,6 @@ type TeamsInfo = { teams: { name: string; code: string }[]; session: { code: str
 export default function Join({ initialCode, initialTeam }: { initialCode: string; initialTeam: string }) {
   const router = useRouter();
   const [info, setInfo] = useState<TeamsInfo | null>(null);
-  const [code, setCode] = useState(initialCode.toUpperCase());
   const [team, setTeam] = useState(initialTeam.toUpperCase());
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -49,12 +48,10 @@ export default function Join({ initialCode, initialTeam }: { initialCode: string
   }, [initialCode, initialTeam, router]);
 
   const teams = info?.teams ?? [];
-  const useTeams = teams.length > 0;
   const qrTeam = initialTeam ? teams.find((t) => t.code === initialTeam.toUpperCase()) : undefined;
   const badQr = !!initialTeam && !!info && !qrTeam;
-  // With teams, the team picks the game (the running one); without teams, players type the game code.
-  const needsCode = !useTeams && !initialCode;
-  const gameCode = (code || info?.session?.code || "").toUpperCase();
+  // The team decides nothing about the game: players join the running one (or ?code=…, when a phone rejoins).
+  const gameCode = (initialCode || info?.session?.code || "").toUpperCase();
 
   async function submit(e?: React.FormEvent, override?: string) {
     e?.preventDefault();
@@ -67,8 +64,8 @@ export default function Join({ initialCode, initialTeam }: { initialCode: string
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          code: useTeams ? initialCode : code,
-          team: useTeams ? team : undefined,
+          code: initialCode || undefined,
+          team,
           name: finalName,
           token: gameCode ? localStorage.getItem(tokenKey(gameCode)) : null,
         }),
@@ -80,7 +77,7 @@ export default function Join({ initialCode, initialTeam }: { initialCode: string
         return;
       }
       writeStored("local", tokenKey(json.code), json.token);
-      if (useTeams) writeStored("local", TEAM_KEY, team);
+      writeStored("local", TEAM_KEY, team);
       router.push(`/play?code=${encodeURIComponent(json.code)}`);
     } catch {
       setError("No connection. Check your Wi-Fi or mobile data.");
@@ -89,7 +86,7 @@ export default function Join({ initialCode, initialTeam }: { initialCode: string
     }
   }
 
-  const ready = name.trim().length >= 2 && (useTeams ? !!teams.find((t) => t.code === team) : !needsCode || code.length === 4);
+  const ready = name.trim().length >= 2 && teams.some((t) => t.code === team);
 
   return (
     <main className="relative flex min-h-screen flex-col items-center justify-center px-6">
@@ -102,9 +99,13 @@ export default function Join({ initialCode, initialTeam }: { initialCode: string
         </div>
         {!info ? (
           <Loader className="py-6" size={96} label="Loading" />
+        ) : teams.length === 0 ? (
+          <p className="rounded-xl bg-black/30 p-4 text-center">
+            The teams are not set up yet. Ask the host, then scan your team&apos;s QR code.
+          </p>
         ) : (
           <>
-            {useTeams && qrTeam && (
+            {qrTeam && (
               <div className="rounded-xl bg-black/30 p-3 text-center">
                 <p className="text-sm opacity-70">Your team</p>
                 <p className="font-display text-2xl font-bold text-gold">{qrTeam.name}</p>
@@ -115,7 +116,7 @@ export default function Join({ initialCode, initialTeam }: { initialCode: string
                 This team QR code is not valid any more. Pick your team below, or ask the host for your team&apos;s QR code.
               </p>
             )}
-            {useTeams && !qrTeam && (
+            {!qrTeam && (
               <label className="block">
                 <span className="mb-1 block text-sm opacity-80">Your team</span>
                 <select className="input text-lg" value={team} onChange={(e) => setTeam(e.target.value)}>
@@ -126,19 +127,6 @@ export default function Join({ initialCode, initialTeam }: { initialCode: string
                     </option>
                   ))}
                 </select>
-              </label>
-            )}
-            {needsCode && (
-              <label className="block">
-                <span className="mb-1 block text-sm opacity-80">Game code (on the big screen)</span>
-                <input
-                  className="input text-center font-mono text-2xl uppercase tracking-[0.4em]"
-                  value={code}
-                  maxLength={4}
-                  onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                />
               </label>
             )}
             <label className="block">

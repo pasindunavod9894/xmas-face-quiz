@@ -52,8 +52,6 @@ export type ScreenState = {
   phase: Phase;
   session: { id: string; code: string; roundSeconds: number } | null;
   players: { id: string; name: string; team: string | null }[];
-  /** True when the host has made teams: players join with their team's QR code. */
-  teamsEnabled: boolean;
   /** Every team's name, oldest first (the lobby shows teams nobody has joined yet, too). */
   teams: string[];
   round:
@@ -116,6 +114,7 @@ export type AdminState = {
   }[];
   leaderboard: LeaderRow[];
   teamBoard: TeamRow[];
+  teamCount: number; // teams made in /qr-generator (players cannot join until there is one)
   tiedForFirst: { id: string; name: string }[];
 };
 

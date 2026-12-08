@@ -19,7 +19,7 @@ type Routes = {
   screen: (r: Request) => Promise<Response>;
   action: (r: Request) => Promise<Response>;
   overview: (r: Request) => Promise<Response>;
-  teams: { GET: (r: Request) => Promise<Response>; POST: (r: Request) => Promise<Response> };
+  teams: { GET: (r: Request) => Promise<Response>; POST: (r: Request) => Promise<Response>; DELETE: (r: Request) => Promise<Response> };
   publicTeams: () => Promise<Response>;
 };
 let R: Routes;
@@ -52,6 +52,7 @@ const host = (action: string, extra: Record<string, unknown> = {}) => call(R.act
 const letters = (s: string) => Array.from(s.replace(/[^A-Za-z]/g, "").toUpperCase());
 
 let code = "";
+let team = ""; // every player joins a team
 const tokens: Record<string, string> = {};
 const state = (name: string) => call(R.state, `/api/state?code=${code}&token=${tokens[name]}`);
 const answer = (name: string, roundId: string, typed: string[], final: boolean) =>
@@ -82,6 +83,11 @@ test("full game: join, rounds, hints, scoring, ties, sudden death", async () => 
   addFace("Jay-Z", 1);
   addFace("Lionel Messi", 2); // spare face, used for sudden death
 
+  // Nobody can join before the host makes a team
+  assert.equal((await call(R.join, "/api/join", { name: "Ann" })).status, 400);
+  assert.equal((await call(R.teams.POST, "/api/admin/teams", { name: "Elves" }, true)).status, 200);
+  team = (await call(R.teams.GET, "/api/admin/teams", undefined, true)).json.teams[0].code;
+
   const created = await host("new-game");
   assert.equal(created.status, 200);
   code = created.json.code;
@@ -89,19 +95,19 @@ test("full game: join, rounds, hints, scoring, ties, sudden death", async () => 
 
   // --- joining
   for (const name of ["Ann", "Ben", "Cat"]) {
-    const r = await call(R.join, "/api/join", { code, name });
+    const r = await call(R.join, "/api/join", { code, team, name });
     assert.equal(r.status, 200, JSON.stringify(r.json));
     tokens[name] = r.json.token;
   }
-  const dup = await call(R.join, "/api/join", { code, name: "  ann " });
+  const dup = await call(R.join, "/api/join", { code, team, name: "  ann " });
   assert.equal(dup.status, 409);
   assert.equal(dup.json.suggestion, "ann 2");
-  const tooShort = await call(R.join, "/api/join", { code, name: "A" });
+  const tooShort = await call(R.join, "/api/join", { code, team, name: "A" });
   assert.equal(tooShort.status, 400);
-  const badCode = await call(R.join, "/api/join", { code: "ZZZZ", name: "Dan" });
+  const badCode = await call(R.join, "/api/join", { code: "ZZZZ", team, name: "Dan" });
   assert.equal(badCode.status, 404);
   // Same phone joining again with its own token is fine
-  const again = await call(R.join, "/api/join", { code, name: "Ann", token: tokens.Ann });
+  const again = await call(R.join, "/api/join", { code, team, name: "Ann", token: tokens.Ann });
   assert.equal(again.status, 200);
 
   let s = await state("Ann");
@@ -235,7 +241,7 @@ test("full game: join, rounds, hints, scoring, ties, sudden death", async () => 
 test("players: kick, reset device and rejoin keeps the score", async () => {
   const created = await host("new-game");
   code = created.json.code;
-  for (const name of ["Dee", "Eli"]) tokens[name] = (await call(R.join, "/api/join", { code, name })).json.token;
+  for (const name of ["Dee", "Eli"]) tokens[name] = (await call(R.join, "/api/join", { code, team, name })).json.token;
 
   addFace("Kylie Minogue", 3);
   // The earlier game used faces 0–2; a new game starts again from the first face
@@ -253,7 +259,7 @@ test("players: kick, reset device and rejoin keeps the score", async () => {
 
   // Dee's phone dies: host resets her device, she rejoins from a new phone with the same name
   await host("reset-device", { playerId: dee.id });
-  const rejoin = await call(R.join, "/api/join", { code, name: "dee" });
+  const rejoin = await call(R.join, "/api/join", { code, team, name: "dee" });
   assert.equal(rejoin.status, 200);
   assert.notEqual(rejoin.json.token, tokens.Dee);
   const old = await call(R.state, `/api/state?code=${code}&token=${tokens.Dee}`);
@@ -265,7 +271,7 @@ test("players: kick, reset device and rejoin keeps the score", async () => {
   await host("kick", { playerId: eli.id });
   const scr = await call(R.screen, `/api/screen?code=${code}`);
   assert.deepEqual(scr.json.leaderboard.map((r: { name: string }) => r.name), ["Dee"]);
-  assert.equal((await call(R.join, "/api/join", { code, name: "Eli" })).status, 403);
+  assert.equal((await call(R.join, "/api/join", { code, team, name: "Eli" })).status, 403);
 
   // Rename
   assert.equal((await host("rename", { playerId: dee.id, name: "Dee Dee" })).status, 200);
@@ -285,12 +291,12 @@ test("teams: join with a team QR code, team leaderboard uses averages", async ()
   const kitchen = list.find((t) => t.name === "Kitchen")!.code;
   const desk = list.find((t) => t.name === "Front Desk")!.code;
   assert.match(kitchen, /^[A-Z]{6}$/);
-  assert.equal(((await (await R.publicTeams()).json()).teams as unknown[]).length, 2);
+  assert.equal(((await (await R.publicTeams()).json()).teams as unknown[]).length, 3);
 
   // Team QR codes outlive games: they join whatever game is running
   code = (await host("new-game")).json.code;
   const noTeam = await call(R.join, "/api/join", { name: "Gus" });
-  assert.equal(noTeam.status, 400, "once teams exist, players must pick one");
+  assert.equal(noTeam.status, 400, "players must pick a team");
   const badTeam = await call(R.join, "/api/join", { team: "NOPE", name: "Gus" });
   assert.equal(badTeam.status, 404);
   for (const [name, team] of [["Gus", kitchen], ["Hal", kitchen], ["Ivy", desk]]) {
@@ -301,7 +307,7 @@ test("teams: join with a team QR code, team leaderboard uses averages", async ()
   }
   assert.equal((await state("Gus")).json.me.team, "Kitchen");
   const lobby = await call(R.screen, "/api/screen");
-  assert.equal(lobby.json.teamsEnabled, true);
+  assert.deepEqual(lobby.json.teams, ["Elves", "Kitchen", "Front Desk"]);
   assert.deepEqual(lobby.json.players.map((p: { team: string }) => p.team), ["Kitchen", "Kitchen", "Front Desk"]);
 
   // One round: Gus and Ivy answer at the same moment, Hal does not answer
@@ -319,6 +325,11 @@ test("teams: join with a team QR code, team leaderboard uses averages", async ()
     ["Front Desk", 1, 970, 1],
     ["Kitchen", 2, 485, 2],
   ]);
+  // A team with players in the game cannot be deleted (players must always have a team)
+  const kitchenId = (await call(R.teams.GET, "/api/admin/teams", undefined, true)).json.teams.find((t: { name: string }) => t.name === "Kitchen").id;
+  const del = await R.teams.DELETE(new Request(`http://test/api/admin/teams?id=${kitchenId}`, { method: "DELETE", headers: { "x-host-password": "pw" } }));
+  assert.equal(del.status, 400);
+
   const gus = (await state("Gus")).json.results;
   assert.equal(gus.teamRank, 2);
   assert.equal(gus.teamCount, 2);

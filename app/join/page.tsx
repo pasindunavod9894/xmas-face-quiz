@@ -1,6 +1,7 @@
 import Join from "@/components/Join";
 
-// /join?team=TEAMCODE (from a team's QR code), or /join?code=GAME when the host has made no teams.
+// /join?team=TEAMCODE, from a team's QR code. Without it, players pick their team from a list.
+// ?code=GAME pins a game (used when a phone is sent back here to rejoin).
 export default async function JoinPage({ searchParams }: PageProps<"/join">) {
   const sp = await searchParams;
   return (

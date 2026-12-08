@@ -342,7 +342,6 @@ export async function screenState(code?: string | null): Promise<ScreenState> {
       phase: "lobby",
       session: null,
       players: [],
-      teamsEnabled: false,
       teams: [],
       round: null,
       results: null,
@@ -368,7 +367,6 @@ export async function screenState(code?: string | null): Promise<ScreenState> {
     phase,
     session: sessionInfo(session),
     players: active.map((p) => ({ id: p.id, name: p.display_name, team: teamOf.get(p.id) ?? null })),
-    teamsEnabled: teams.length > 0,
     teams: teams.map((t) => t.name),
     round: null,
     results: null,
@@ -454,9 +452,13 @@ export async function adminState(): Promise<AdminState> {
     answers: [],
     leaderboard: [],
     teamBoard: [],
+    teamCount: 0,
     tiedForFirst: [],
   };
-  if (!session) return base;
+  if (!session) {
+    base.teamCount = (await getTeams()).length;
+    return base;
+  }
 
   let round = await getRound(session.current_round_id);
   const phase = derivePhase(session, round, now);
@@ -487,6 +489,7 @@ export async function adminState(): Promise<AdminState> {
   }));
   base.leaderboard = board;
   base.teamBoard = buildTeamBoard(board);
+  base.teamCount = teams.length;
   base.tiedForFirst = tiedForFirst(board).map((r) => ({ id: r.playerId, name: r.name }));
   if (round) {
     base.round = {

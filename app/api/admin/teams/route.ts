@@ -2,7 +2,7 @@
 // GET                      → { teams: [{ id, name, code, members }] } (members = players in the active game)
 // POST   json { name }     → add a team
 // PATCH  json { id, name } → rename a team (its QR code stays the same)
-// DELETE ?id=…             → delete a team (its players stay in the game without a team)
+// DELETE ?id=…             → delete a team (refused while it has players in the current game)
 import { cleanName, getPlayers, getSession, getTeams, nameKey, randomCode } from "@/lib/game";
 import { fail, handle, json, requireHost } from "@/lib/http";
 import { db } from "@/lib/supabase";
@@ -59,7 +59,15 @@ export const DELETE = handle(async (req: Request) => {
   if (denied) return denied;
   const id = new URL(req.url).searchParams.get("id") ?? "";
   if (!id) return fail("Missing team id");
-  await db().from("players").update({ team_id: null }).eq("team_id", id);
+  // Every player must have a team, so a team in use cannot go.
+  const session = await getSession();
+  const members = session ? (await getPlayers(session.id)).filter((p) => !p.kicked && p.team_id === id).length : 0;
+  if (members > 0) {
+    return fail(
+      `This team has ${members} ${members === 1 ? "player" : "players"} in the current game. Remove them in /admin → Players, or start a new game first.`,
+    );
+  }
+  await db().from("players").update({ team_id: null }).eq("team_id", id); // kicked players and old games
   await db().from("teams").delete().eq("id", id);
   return json({ ok: true });
 });
