@@ -2,7 +2,7 @@
 // `team` is the team code from the team's QR link (/join?team=…). Every player joins a team.
 // It joins the active game (or the game with `code`, when given).
 import { randomUUID } from "node:crypto";
-import { cleanName, getSession, getTeamByCode, getTeams, nameKey, type PlayerRow } from "@/lib/game";
+import { cleanName, getSession, getTeamByCode, getTeams, nameKey, removePlayer, type PlayerRow } from "@/lib/game";
 import { fail, handle, json } from "@/lib/http";
 import { db } from "@/lib/supabase";
 
@@ -45,15 +45,19 @@ export const POST = handle(async (req: Request) => {
   if (name.length < 2 || name.length > 16) return fail("Your name must be 2 to 16 characters.");
   const key = nameKey(name);
 
-  const { data: existing } = await db()
+  let { data: existing } = await db()
     .from("players")
     .select("*")
     .eq("session_id", session.id)
     .eq("name_key", key)
     .maybeSingle<PlayerRow>();
+  // Players removed before removing meant deleting: clear them out so the name is free.
+  if (existing?.kicked) {
+    await removePlayer(existing.id);
+    existing = null;
+  }
 
   if (existing) {
-    if (existing.kicked) return fail("This name was removed by the host.", 403);
     // Rejoining keeps the player's first team.
     if (token && existing.device_token === token) return ok(token, existing);
     if (!existing.device_token) {

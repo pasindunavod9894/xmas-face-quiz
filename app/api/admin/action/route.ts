@@ -11,6 +11,7 @@ import {
   getSession,
   loadLeaderboard,
   nameKey,
+  removePlayer,
   scoreAnswer,
   type AnswerRow,
   type RoundRow,
@@ -155,13 +156,14 @@ export const POST = handle(async (req: Request) => {
       return json({ ok: true });
     }
 
-    case "kick":
-      await db().from("players").update({ kicked: true, device_token: null }).eq("id", body.playerId).eq("session_id", session.id);
+    case "kick": {
+      // Remove for good: the player, their answers and score go. Their name is free again,
+      // and their phone is sent back to the join page, where they can join as a new player.
+      const { data: p } = await db().from("players").select("id").eq("id", body.playerId).eq("session_id", session.id).maybeSingle();
+      if (!p) return fail("Player not found");
+      await removePlayer(String(body.playerId));
       return json({ ok: true });
-
-    case "unkick":
-      await db().from("players").update({ kicked: false }).eq("id", body.playerId).eq("session_id", session.id);
-      return json({ ok: true });
+    }
 
     case "reset-device":
       await db().from("players").update({ device_token: null }).eq("id", body.playerId).eq("session_id", session.id);

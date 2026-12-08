@@ -148,6 +148,14 @@ function teamNames(players: PlayerRow[], teams: TeamDbRow[]): Map<string, string
   return new Map(players.map((p) => [p.id, (p.team_id && byId.get(p.team_id)) || null]));
 }
 
+/** Delete a player and their answers (answers are deleted first, for databases without cascades). */
+export async function removePlayer(playerId: string): Promise<void> {
+  const a = await db().from("answers").delete().eq("player_id", playerId);
+  if (a.error) throw new Error(a.error.message);
+  const p = await db().from("players").delete().eq("id", playerId);
+  if (p.error) throw new Error(p.error.message);
+}
+
 export async function getPlayers(sessionId: string): Promise<PlayerRow[]> {
   return must(
     await db().from("players").select("*").eq("session_id", sessionId).order("joined_at"),

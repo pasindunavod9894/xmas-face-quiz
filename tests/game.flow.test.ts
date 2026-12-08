@@ -267,11 +267,20 @@ test("players: kick, reset device and rejoin keeps the score", async () => {
   tokens.Dee = rejoin.json.token;
   assert.equal((await state("Dee")).json.results.totalPoints, 970);
 
-  // Kick Eli: gone from the leaderboard, cannot rejoin under that name
+  // Remove Eli: deleted from everything, his old phone is logged out, and he can join again as a new player
   await host("kick", { playerId: eli.id });
   const scr = await call(R.screen, `/api/screen?code=${code}`);
   assert.deepEqual(scr.json.leaderboard.map((r: { name: string }) => r.name), ["Dee"]);
-  assert.equal((await call(R.join, "/api/join", { code, team, name: "Eli" })).status, 403);
+  assert.equal(scr.json.players.length, 1);
+  assert.equal((await call(R.overview, "/api/admin/overview", undefined, true)).json.players.length, 1);
+  assert.equal((await state("Eli")).json.me, null, "his phone goes back to the join page");
+  assert.ok(!mock.tables.answers.some((a) => a.player_id === eli.id), "his answers are deleted");
+  const back = await call(R.join, "/api/join", { code, team, name: "Eli", token: tokens.Eli });
+  assert.equal(back.status, 200);
+  assert.notEqual(back.json.alreadyJoined, true);
+  tokens.Eli = back.json.token;
+  assert.equal((await state("Eli")).json.results.totalPoints, 0, "a fresh start");
+  await host("kick", { playerId: (await state("Eli")).json.me.id });
 
   // Rename
   assert.equal((await host("rename", { playerId: dee.id, name: "Dee Dee" })).status, 200);

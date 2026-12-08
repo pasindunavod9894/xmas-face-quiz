@@ -321,6 +321,7 @@ function PlayersTab({ state, act }: { state: AdminState; act: Act }) {
       <h2 className="mb-1 font-display text-2xl font-bold">Players</h2>
       <p className="mb-3 text-sm opacity-70">
         Reset device lets someone whose phone died rejoin with the same name on another phone and keep their score.
+        Remove deletes the player and their score; they can join again as a new player.
       </p>
       {state.players.length === 0 && <p className="opacity-60">Nobody has joined yet.</p>}
       {state.players.map((p) => (
@@ -343,14 +344,20 @@ function PlayersTab({ state, act }: { state: AdminState; act: Act }) {
               <button className="btn btn-ghost px-3 py-1 text-sm" onClick={() => act("reset-device", { playerId: p.id }, `Let ${p.name} rejoin from another phone?`)}>
                 Reset device
               </button>
-              <button className="btn btn-red px-3 py-1 text-sm" onClick={() => act("kick", { playerId: p.id }, `Remove ${p.name} from the game?`)}>
+              <button
+                className="btn btn-red px-3 py-1 text-sm"
+                onClick={() =>
+                  act("kick", { playerId: p.id }, `Remove ${p.name} from the game? Their score is deleted. They can join again as a new player.`)
+                }
+              >
                 Remove
               </button>
             </>
           )}
           {p.kicked && (
-            <button className="btn btn-ghost px-3 py-1 text-sm" onClick={() => act("unkick", { playerId: p.id })}>
-              Restore
+            // Removed with an older version of the app (they were hidden, not deleted).
+            <button className="btn btn-red px-3 py-1 text-sm" onClick={() => act("kick", { playerId: p.id }, `Delete ${p.name} for good?`)}>
+              Delete
             </button>
           )}
         </div>
