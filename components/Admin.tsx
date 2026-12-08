@@ -1,17 +1,16 @@
 "use client";
 // Host page: game controls, round answers (with Accept), leaderboard, players, faces setup.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import HostLogin from "@/components/HostLogin";
 import { EyesImage } from "@/components/Visuals";
+import { APP_NAME, HOST_TEAM } from "@/lib/brand";
 import { buildPattern } from "@/lib/name";
 import { ordinal } from "@/lib/scoring";
 import type { AdminFace, AdminState, Crop } from "@/lib/types";
-import { useStoredValue, writeStored } from "@/lib/useStored";
-
-const PW_KEY = "xfq-host-password";
+import { useHost } from "@/lib/useHost";
 
 export default function Admin() {
-  const pw = useStoredValue("session", PW_KEY); // undefined while rendering on the server
-  const [input, setInput] = useState("");
+  const { pw, api } = useHost(); // pw is undefined while rendering on the server
   const [state, setState] = useState<AdminState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"game" | "faces" | "players">("game");
@@ -23,21 +22,6 @@ export default function Admin() {
     const id = setInterval(() => setNow(Date.now() + offset.current), 250);
     return () => clearInterval(id);
   }, []);
-
-  const api = useCallback(
-    async (path: string, init: RequestInit = {}) => {
-      const res = await fetch(path, {
-        ...init,
-        headers: { ...(init.headers ?? {}), "x-host-password": pw ?? "" },
-        cache: "no-store",
-      });
-      const json = await res.json().catch(() => ({}));
-      if (res.status === 401) writeStored("session", PW_KEY, null);
-      if (!res.ok) throw new Error(json.error ?? `Error ${res.status}`);
-      return json;
-    },
-    [pw],
-  );
 
   const load = useCallback(async () => {
     if (!pw) return;
@@ -79,34 +63,24 @@ export default function Admin() {
   }
 
   if (pw === undefined) return null; // first render on the server
-  if (!pw) {
-    return (
-      <main className="flex min-h-screen items-center justify-center p-6">
-        <form
-          className="card w-full max-w-sm space-y-4 p-6"
-          onSubmit={(e) => {
-            e.preventDefault();
-            writeStored("session", PW_KEY, input);
-          }}
-        >
-          <h1 className="font-display text-3xl font-bold gold-text">Host login</h1>
-          <input className="input" type="password" placeholder="Host password" value={input} onChange={(e) => setInput(e.target.value)} autoFocus />
-          <button className="btn btn-gold w-full">Enter</button>
-        </form>
-      </main>
-    );
-  }
+  if (!pw) return <HostLogin />;
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-4 p-4 pb-24">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-3xl font-bold gold-text">Guess the Eyes · Host</h1>
-        <nav className="flex gap-2">
+        <div>
+          <h1 className="font-display text-3xl font-bold gold-text">{APP_NAME} · Host</h1>
+          <p className="text-xs uppercase tracking-widest opacity-60">{HOST_TEAM}</p>
+        </div>
+        <nav className="flex flex-wrap gap-2">
           {(["game", "faces", "players"] as const).map((t) => (
             <button key={t} className={`btn ${tab === t ? "btn-gold" : "btn-ghost"} py-2 capitalize`} onClick={() => setTab(t)}>
               {t === "faces" ? `Faces (${state?.faces.length ?? 0})` : t === "players" ? `Players (${state?.players.filter((p) => !p.kicked).length ?? 0})` : "Game"}
             </button>
           ))}
+          <a className="btn btn-ghost py-2" href="/qr-generator" target="_blank">
+            Team QR codes ↗
+          </a>
         </nav>
       </header>
       {error && (
@@ -234,7 +208,10 @@ function GameTab({ state, now, act, busy }: { state: AdminState; now: number; ac
           <div className="space-y-1">
             {state.answers.map((a) => (
               <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-ivory/10 py-1">
-                <span className="w-32 font-bold">{a.playerName}</span>
+                <span className="w-40 font-bold">
+                  {a.playerName}
+                  {a.team && <span className="block text-xs font-normal opacity-60">{a.team}</span>}
+                </span>
                 <span className="flex-1 font-mono">{a.typedText}</span>
                 <span className="w-40 text-right text-sm">
                   {a.result ? (
@@ -261,22 +238,60 @@ function GameTab({ state, now, act, busy }: { state: AdminState; now: number; ac
         </section>
       )}
 
-      <section className="card p-5">
-        <h2 className="mb-3 font-display text-2xl font-bold">Leaderboard</h2>
-        {state.leaderboard.length === 0 && <p className="opacity-60">No players yet</p>}
-        {state.leaderboard.map((row) => (
-          <div key={row.playerId} className="flex justify-between border-b border-ivory/10 py-1">
-            <span>
-              <b className="inline-block w-14 text-gold">{ordinal(row.rank)}</b>
-              {row.name}
-            </span>
-            <span className="font-mono text-sm">
-              {row.points} pts · {row.correct} correct · {(row.totalTimeMs / 1000).toFixed(1)}s
-            </span>
-          </div>
-        ))}
-      </section>
+      <AdminLeaderboard state={state} />
     </>
+  );
+}
+
+function AdminLeaderboard({ state }: { state: AdminState }) {
+  const [view, setView] = useState<"individual" | "team">("individual");
+  return (
+    <section className="card p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-display text-2xl font-bold">Leaderboard</h2>
+        <div className="flex gap-2">
+          <button className={`btn ${view === "individual" ? "btn-gold" : "btn-ghost"} px-3 py-1 text-sm`} onClick={() => setView("individual")}>
+            Individual
+          </button>
+          <button className={`btn ${view === "team" ? "btn-gold" : "btn-ghost"} px-3 py-1 text-sm`} onClick={() => setView("team")}>
+            Team
+          </button>
+        </div>
+      </div>
+      {view === "individual" ? (
+        <>
+          {state.leaderboard.length === 0 && <p className="opacity-60">No players yet</p>}
+          {state.leaderboard.map((row) => (
+            <div key={row.playerId} className="flex justify-between gap-2 border-b border-ivory/10 py-1">
+              <span>
+                <b className="inline-block w-14 text-gold">{ordinal(row.rank)}</b>
+                {row.name}
+                {row.team && <span className="opacity-60"> – {row.team}</span>}
+              </span>
+              <span className="font-mono text-sm">
+                {row.points} pts · {row.correct} correct · {(row.totalTimeMs / 1000).toFixed(1)}s
+              </span>
+            </div>
+          ))}
+        </>
+      ) : (
+        <>
+          <p className="mb-2 text-sm opacity-70">Ranked on average points per member, so team size does not matter.</p>
+          {state.teamBoard.length === 0 && <p className="opacity-60">No team players yet</p>}
+          {state.teamBoard.map((t) => (
+            <div key={t.teamId} className="flex justify-between gap-2 border-b border-ivory/10 py-1">
+              <span>
+                <b className="inline-block w-14 text-gold">{ordinal(t.rank)}</b>
+                {t.name} <span className="text-sm opacity-60">({t.members} {t.members === 1 ? "player" : "players"})</span>
+              </span>
+              <span className="font-mono text-sm">
+                {Math.round(t.avgPoints)} avg · {t.totalPoints} total
+              </span>
+            </div>
+          ))}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -292,7 +307,8 @@ function PlayersTab({ state, act }: { state: AdminState; act: Act }) {
       {state.players.map((p) => (
         <div key={p.id} className={`flex flex-wrap items-center gap-2 border-b border-ivory/10 py-2 ${p.kicked ? "opacity-50" : ""}`}>
           <span className="flex-1 font-bold">
-            {p.name} {p.kicked && "(removed)"} {!p.hasDevice && !p.kicked && <span className="text-xs opacity-70">(no device)</span>}
+            {p.name}
+            {p.team && <span className="font-normal opacity-60"> – {p.team}</span>} {p.kicked && "(removed)"} {!p.hasDevice && !p.kicked && <span className="text-xs opacity-70">(no device)</span>}
           </span>
           {!p.kicked && (
             <>

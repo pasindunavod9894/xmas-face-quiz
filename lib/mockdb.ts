@@ -9,12 +9,14 @@ type Res = { data: unknown; error: { message: string; code?: string } | null };
 const DEFAULTS: Record<string, () => Row> = {
   faces: () => ({ img_w: 1000, img_h: 1000, eyes_crop: { x: 0.1, y: 0.28, w: 0.8, h: 0.2 }, show_full_photo: false, sort_order: 0 }),
   sessions: () => ({ phase: "lobby", round_index: -1, current_round_id: null, round_started_at: null, round_ends_at: null, round_seconds: 30, close_rule: true, active: true }),
-  players: () => ({ device_token: null, kicked: false, joined_at: new Date(Date.now()).toISOString() }),
+  teams: () => ({}),
+  players: () => ({ team_id: null, device_token: null, kicked: false, joined_at: new Date(Date.now()).toISOString() }),
   rounds: () => ({ sudden_death: false, eligible: null, scored_at: null }),
   answers: () => ({ draft: null, final: null, submitted_at: null, ms_left: null, result: null, points: 0, accepted: false }),
 };
 const UNIQUE: Record<string, string[][]> = {
   sessions: [["join_code"]],
+  teams: [["code"], ["name_key"]],
   players: [["session_id", "name_key"]],
   answers: [["round_id", "player_id"]],
 };
@@ -22,7 +24,7 @@ const UNIQUE: Record<string, string[][]> = {
 const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
 export function createMockDb() {
-  const tables: Record<string, Row[]> = { faces: [], sessions: [], players: [], rounds: [], answers: [] };
+  const tables: Record<string, Row[]> = { faces: [], teams: [], sessions: [], players: [], rounds: [], answers: [] };
   let seq = 0;
 
   function violates(table: string, row: Row, ignore?: Row) {

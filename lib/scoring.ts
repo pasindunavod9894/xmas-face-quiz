@@ -46,6 +46,8 @@ export type ScoredAnswer = {
 export type LeaderRow = {
   playerId: string;
   name: string;
+  teamId: string | null;
+  team: string | null; // team name
   points: number;
   correct: number; // correct + close answers
   totalTimeMs: number; // time spent on correct answers
@@ -60,7 +62,7 @@ export type LeaderRow = {
  * `suddenDeathWinner` (if any, and tied for 1st) is moved to sole 1st place.
  */
 export function buildLeaderboard(
-  players: { id: string; name: string }[],
+  players: { id: string; name: string; teamId?: string | null; team?: string | null }[],
   answers: ScoredAnswer[],
   roundMs: number,
   suddenDeathWinner?: string | null,
@@ -70,6 +72,8 @@ export function buildLeaderboard(
     rows.set(p.id, {
       playerId: p.id,
       name: p.name,
+      teamId: p.teamId ?? null,
+      team: p.team ?? null,
       points: 0,
       correct: 0,
       totalTimeMs: 0,
@@ -106,6 +110,48 @@ export function buildLeaderboard(
       list.unshift(w);
     }
   }
+  return list;
+}
+
+export type TeamRow = {
+  teamId: string;
+  name: string;
+  members: number;
+  totalPoints: number;
+  avgPoints: number; // total points ÷ members (teams have different sizes)
+  avgCorrect: number; // correct answers per member
+  rank: number; // shared ranks: 1, 2, 2, 4 …
+};
+
+/**
+ * Team ranking from the individual leaderboard. Teams are ranked on the average points per member,
+ * so a big team does not win just by being big. Ties: more correct answers per member, then shared.
+ * Players without a team are left out.
+ */
+export function buildTeamBoard(board: LeaderRow[]): TeamRow[] {
+  const teams = new Map<string, TeamRow>();
+  for (const r of board) {
+    if (!r.teamId) continue;
+    const t =
+      teams.get(r.teamId) ??
+      { teamId: r.teamId, name: r.team ?? "Team", members: 0, totalPoints: 0, avgPoints: 0, avgCorrect: 0, rank: 0 };
+    t.members += 1;
+    t.totalPoints += r.points;
+    t.avgCorrect += r.correct; // summed here, divided below
+    teams.set(r.teamId, t);
+  }
+  const list = [...teams.values()];
+  for (const t of list) {
+    t.avgPoints = t.totalPoints / t.members;
+    t.avgCorrect = t.avgCorrect / t.members;
+  }
+  // Compare on rounded values so floating-point noise never breaks a real tie.
+  const r2 = (n: number) => Math.round(n * 100);
+  const cmp = (a: TeamRow, b: TeamRow) => r2(b.avgPoints) - r2(a.avgPoints) || r2(b.avgCorrect) - r2(a.avgCorrect);
+  list.sort((a, b) => cmp(a, b) || a.name.localeCompare(b.name));
+  list.forEach((t, i) => {
+    t.rank = i > 0 && cmp(list[i - 1], t) === 0 ? list[i - 1].rank : i + 1;
+  });
   return list;
 }
 

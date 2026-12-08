@@ -10,7 +10,7 @@ import {
   typedToText,
 } from "../lib/name";
 import { initTyping, overlayHints, resolveCursor, typingReducer } from "../lib/typing";
-import { buildLeaderboard, evaluate, ordinal, speedPoints, tiedForFirst } from "../lib/scoring";
+import { buildLeaderboard, buildTeamBoard, evaluate, ordinal, speedPoints, tiedForFirst, type ScoredAnswer } from "../lib/scoring";
 
 test("pattern: words, punctuation and accents", () => {
   const a = buildPattern("Leonardo DiCaprio");
@@ -170,6 +170,45 @@ test("players with no correct answers share their rank", () => {
   // A correct answer worth 0 extra still beats no correct answer on the "more correct" rule
   const b2 = buildLeaderboard(players, [{ playerId: "C", msLeft: 0, result: "close", points: 0 }], 30000);
   assert.deepEqual(b2.map((r) => [r.playerId, r.rank]), [["C", 1], ["A", 2], ["B", 2]]);
+});
+
+test("team board: average points per member, so team size does not matter", () => {
+  const players = [
+    { id: "A", name: "Ann", teamId: "big", team: "Big" },
+    { id: "B", name: "Ben", teamId: "big", team: "Big" },
+    { id: "C", name: "Cat", teamId: "big", team: "Big" },
+    { id: "D", name: "Dan", teamId: "small", team: "Small" },
+    { id: "E", name: "Eve", teamId: "tie", team: "Tie" },
+    { id: "F", name: "Fay" }, // no team: not on the team board
+  ];
+  const c = (playerId: string, points: number) => ({ playerId, msLeft: 10000, result: "correct" as const, points });
+  // Big: 900 total / 3 = 300 avg. Small: 500 / 1 = 500 avg. Tie: 300 avg but fewer correct per member than Big.
+  // Eve's 300 points come from a "wrong" answer here only to give her 0 correct answers.
+  const answers: ScoredAnswer[] = [c("A", 400), c("B", 300), c("C", 200), c("D", 500), { playerId: "E", msLeft: 0, result: "wrong", points: 300 }, c("F", 999)];
+  const board = buildLeaderboard(players, answers, 30000);
+  assert.equal(board.find((r) => r.playerId === "A")?.team, "Big");
+  const teams = buildTeamBoard(board);
+  assert.deepEqual(
+    teams.map((t) => [t.name, t.members, t.totalPoints, t.avgPoints, t.rank]),
+    [
+      ["Small", 1, 500, 500, 1],
+      ["Big", 3, 900, 300, 2],
+      ["Tie", 1, 300, 300, 3],
+    ],
+  );
+  // Equal averages and equal correct-per-member share a rank
+  const shared = buildTeamBoard(
+    buildLeaderboard(
+      [
+        { id: "X", name: "X", teamId: "t1", team: "T1" },
+        { id: "Y", name: "Y", teamId: "t2", team: "T2" },
+        { id: "Z", name: "Z", teamId: "t2", team: "T2" },
+      ],
+      [c("X", 400), c("Y", 500), c("Z", 300)],
+      30000,
+    ),
+  );
+  assert.deepEqual(shared.map((t) => t.rank), [1, 1]);
 });
 
 test("helpers", () => {

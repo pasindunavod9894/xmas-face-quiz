@@ -2,30 +2,59 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Snow } from "@/components/Visuals";
+import { APP_NAME, HOST_TEAM } from "@/lib/brand";
 import { writeStored } from "@/lib/useStored";
 
 export const tokenKey = (code: string) => `xfq-token-${code.toUpperCase()}`;
+/** The team this phone last joined, so a rejoin (e.g. after a reset) can pick it again. */
+const TEAM_KEY = "xfq-team";
 
-export default function Join({ initialCode }: { initialCode: string }) {
+type TeamsInfo = { teams: { name: string; code: string }[]; session: { code: string; finished: boolean } | null };
+
+export default function Join({ initialCode, initialTeam }: { initialCode: string; initialTeam: string }) {
   const router = useRouter();
+  const [info, setInfo] = useState<TeamsInfo | null>(null);
   const [code, setCode] = useState(initialCode.toUpperCase());
+  const [team, setTeam] = useState(initialTeam.toUpperCase());
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Already joined on this phone? Go straight back to the game.
+  // Load the teams and the running game. Already joined on this phone? Go straight back to the game.
   useEffect(() => {
-    if (!initialCode) return;
-    const token = localStorage.getItem(tokenKey(initialCode));
-    if (!token) return;
-    fetch(`/api/state?code=${encodeURIComponent(initialCode)}&token=${encodeURIComponent(token)}`)
+    let cancelled = false;
+    fetch("/api/teams", { cache: "no-store" })
       .then((r) => r.json())
-      .then((s) => {
-        if (s.me && !s.me.kicked) router.replace(`/play?code=${encodeURIComponent(initialCode.toUpperCase())}`);
+      .then((t: TeamsInfo) => {
+        if (cancelled) return;
+        setInfo(t);
+        if (!initialTeam) {
+          const last = localStorage.getItem(TEAM_KEY);
+          if (last && t.teams.some((x) => x.code === last)) setTeam(last);
+        }
+        const gameCode = (initialCode || t.session?.code || "").toUpperCase();
+        const token = gameCode && localStorage.getItem(tokenKey(gameCode));
+        if (!token) return;
+        return fetch(`/api/state?code=${encodeURIComponent(gameCode)}&token=${encodeURIComponent(token)}`)
+          .then((r) => r.json())
+          .then((s) => {
+            if (!cancelled && s.me && !s.me.kicked) router.replace(`/play?code=${encodeURIComponent(gameCode)}`);
+          });
       })
       .catch(() => {});
-  }, [initialCode, router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [initialCode, initialTeam, router]);
+
+  const teams = info?.teams ?? [];
+  const useTeams = teams.length > 0;
+  const qrTeam = initialTeam ? teams.find((t) => t.code === initialTeam.toUpperCase()) : undefined;
+  const badQr = !!initialTeam && !!info && !qrTeam;
+  // With teams, the team picks the game (the running one); without teams, players type the game code.
+  const needsCode = !useTeams && !initialCode;
+  const gameCode = (code || info?.session?.code || "").toUpperCase();
 
   async function submit(e?: React.FormEvent, override?: string) {
     e?.preventDefault();
@@ -37,7 +66,12 @@ export default function Join({ initialCode }: { initialCode: string }) {
       const res = await fetch("/api/join", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, name: finalName, token: localStorage.getItem(tokenKey(code)) }),
+        body: JSON.stringify({
+          code: useTeams ? initialCode : code,
+          team: useTeams ? team : undefined,
+          name: finalName,
+          token: gameCode ? localStorage.getItem(tokenKey(gameCode)) : null,
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -45,8 +79,9 @@ export default function Join({ initialCode }: { initialCode: string }) {
         if (json.suggestion) setSuggestion(json.suggestion);
         return;
       }
-      writeStored("local", tokenKey(code), json.token);
-      router.push(`/play?code=${encodeURIComponent(code)}`);
+      writeStored("local", tokenKey(json.code), json.token);
+      if (useTeams) writeStored("local", TEAM_KEY, team);
+      router.push(`/play?code=${encodeURIComponent(json.code)}`);
     } catch {
       setError("No connection. Check your Wi-Fi or mobile data.");
     } finally {
@@ -54,48 +89,82 @@ export default function Join({ initialCode }: { initialCode: string }) {
     }
   }
 
+  const ready = name.trim().length >= 2 && (useTeams ? !!teams.find((t) => t.code === team) : !needsCode || code.length === 4);
+
   return (
     <main className="relative flex min-h-screen flex-col items-center justify-center px-6">
       <Snow count={25} />
       <form onSubmit={submit} className="card relative z-10 w-full max-w-sm space-y-5 p-6">
         <div className="text-center">
-          <h1 className="font-display text-4xl font-extrabold gold-text">Guess the Eyes</h1>
+          <h1 className="font-display text-4xl font-extrabold gold-text">{APP_NAME}</h1>
           <p className="mt-1 opacity-80">Christmas party quiz</p>
+          <p className="mt-1 text-xs uppercase tracking-widest opacity-60">by {HOST_TEAM}</p>
         </div>
-        {!initialCode && (
-          <label className="block">
-            <span className="mb-1 block text-sm opacity-80">Game code (on the big screen)</span>
-            <input
-              className="input text-center font-mono text-2xl uppercase tracking-[0.4em]"
-              value={code}
-              maxLength={4}
-              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}
-              autoCapitalize="characters"
-              autoComplete="off"
-            />
-          </label>
+        {!info ? (
+          <p className="text-center opacity-70">Loading…</p>
+        ) : (
+          <>
+            {useTeams && qrTeam && (
+              <div className="rounded-xl bg-black/30 p-3 text-center">
+                <p className="text-sm opacity-70">Your team</p>
+                <p className="font-display text-2xl font-bold text-gold">{qrTeam.name}</p>
+              </div>
+            )}
+            {badQr && (
+              <p className="rounded-lg bg-crimson/20 p-3 text-sm">
+                This team QR code is not valid any more. Pick your team below, or ask the host for your team&apos;s QR code.
+              </p>
+            )}
+            {useTeams && !qrTeam && (
+              <label className="block">
+                <span className="mb-1 block text-sm opacity-80">Your team</span>
+                <select className="input text-lg" value={team} onChange={(e) => setTeam(e.target.value)}>
+                  <option value="">Choose your team…</option>
+                  {teams.map((t) => (
+                    <option key={t.code} value={t.code}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {needsCode && (
+              <label className="block">
+                <span className="mb-1 block text-sm opacity-80">Game code (on the big screen)</span>
+                <input
+                  className="input text-center font-mono text-2xl uppercase tracking-[0.4em]"
+                  value={code}
+                  maxLength={4}
+                  onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                />
+              </label>
+            )}
+            <label className="block">
+              <span className="mb-1 block text-sm opacity-80">Your name</span>
+              <input
+                className="input text-xl"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={16}
+                placeholder="e.g. Pasindu"
+                autoComplete="nickname"
+                autoFocus
+              />
+            </label>
+            {!info.session && <p className="text-center text-sm opacity-70">The game has not started yet. You can join as soon as the host opens it.</p>}
+            {error && <p className="rounded-lg bg-crimson/20 p-3 text-sm">{error}</p>}
+            {suggestion && (
+              <button type="button" className="btn btn-ghost w-full" onClick={() => { setName(suggestion); submit(undefined, suggestion); }}>
+                Join as “{suggestion}”
+              </button>
+            )}
+            <button className="btn btn-gold w-full text-lg" disabled={busy || !ready}>
+              {busy ? "Joining…" : "Join the game"}
+            </button>
+          </>
         )}
-        <label className="block">
-          <span className="mb-1 block text-sm opacity-80">Your name</span>
-          <input
-            className="input text-xl"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={16}
-            placeholder="e.g. Pasindu"
-            autoComplete="nickname"
-            autoFocus
-          />
-        </label>
-        {error && <p className="rounded-lg bg-crimson/20 p-3 text-sm">{error}</p>}
-        {suggestion && (
-          <button type="button" className="btn btn-ghost w-full" onClick={() => { setName(suggestion); submit(undefined, suggestion); }}>
-            Join as “{suggestion}”
-          </button>
-        )}
-        <button className="btn btn-gold w-full text-lg" disabled={busy || name.trim().length < 2 || code.length !== 4}>
-          {busy ? "Joining…" : "Join the game"}
-        </button>
       </form>
     </main>
   );

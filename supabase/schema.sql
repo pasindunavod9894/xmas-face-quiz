@@ -1,4 +1,4 @@
--- Xmas Face Quiz: run this once in Supabase → SQL Editor → New query → Run.
+-- Guess the Who (Cater Care Team): run this once in Supabase → SQL Editor → New query → Run.
 -- Safe to re-run: it only creates what is missing.
 
 create extension if not exists pgcrypto;
@@ -32,6 +32,16 @@ create table if not exists sessions (
   created_at timestamptz not null default now()
 );
 
+-- Teams: each has its own QR code (made in /qr-generator). Teams outlive games,
+-- so printed QR codes keep working when the host starts a new game.
+create table if not exists teams (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  name_key text not null unique,
+  code text not null unique,                  -- goes in the QR link: /join?team=CODE
+  created_at timestamptz not null default now()
+);
+
 create table if not exists players (
   id uuid primary key default gen_random_uuid(),
   session_id uuid not null references sessions(id) on delete cascade,
@@ -43,6 +53,7 @@ create table if not exists players (
   unique (session_id, name_key)
 );
 create index if not exists players_token_idx on players (device_token);
+alter table players add column if not exists team_id uuid references teams(id) on delete set null;
 
 create table if not exists rounds (
   id uuid primary key default gen_random_uuid(),
@@ -80,6 +91,7 @@ create table if not exists answers (
 -- Security: browsers may only READ the sessions table (for live updates).
 -- Everything else goes through the app's API routes with the service key.
 alter table faces enable row level security;
+alter table teams enable row level security;
 alter table sessions enable row level security;
 alter table players enable row level security;
 alter table rounds enable row level security;
@@ -88,7 +100,7 @@ alter table answers enable row level security;
 -- Table access for the Data API (needed when "Grant API access to new tables automatically" is off).
 -- The server uses service_role for everything; browsers (anon) may only read sessions, and RLS still applies.
 grant usage on schema public to anon, authenticated, service_role;
-grant all on faces, sessions, players, rounds, answers to service_role;
+grant all on faces, teams, sessions, players, rounds, answers to service_role;
 grant select on sessions to anon, authenticated;
 
 drop policy if exists "public read sessions" on sessions;

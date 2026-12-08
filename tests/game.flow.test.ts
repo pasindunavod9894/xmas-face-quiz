@@ -19,6 +19,8 @@ type Routes = {
   screen: (r: Request) => Promise<Response>;
   action: (r: Request) => Promise<Response>;
   overview: (r: Request) => Promise<Response>;
+  teams: { GET: (r: Request) => Promise<Response>; POST: (r: Request) => Promise<Response> };
+  publicTeams: () => Promise<Response>;
 };
 let R: Routes;
 
@@ -30,6 +32,8 @@ before(async () => {
     screen: (await import("../app/api/screen/route")).GET,
     action: (await import("../app/api/admin/action/route")).POST,
     overview: (await import("../app/api/admin/overview/route")).GET,
+    teams: await import("../app/api/admin/teams/route"),
+    publicTeams: (await import("../app/api/teams/route")).GET,
   };
 });
 
@@ -268,4 +272,54 @@ test("players: kick, reset device and rejoin keeps the score", async () => {
   assert.equal((await state("Dee")).json.me.name, "Dee Dee");
   s = await state("Dee");
   assert.equal(s.json.phase, "results");
+});
+
+test("teams: join with a team QR code, team leaderboard uses averages", async () => {
+  // Making teams needs the host password
+  assert.equal((await call(R.teams.POST, "/api/admin/teams", { name: "Kitchen" })).status, 401);
+  for (const name of ["Kitchen", "Front Desk"]) {
+    assert.equal((await call(R.teams.POST, "/api/admin/teams", { name }, true)).status, 200);
+  }
+  assert.equal((await call(R.teams.POST, "/api/admin/teams", { name: " kitchen " }, true)).status, 400, "no duplicate team names");
+  const list = (await call(R.teams.GET, "/api/admin/teams", undefined, true)).json.teams as { name: string; code: string }[];
+  const kitchen = list.find((t) => t.name === "Kitchen")!.code;
+  const desk = list.find((t) => t.name === "Front Desk")!.code;
+  assert.match(kitchen, /^[A-Z]{6}$/);
+  assert.equal(((await (await R.publicTeams()).json()).teams as unknown[]).length, 2);
+
+  // Team QR codes outlive games: they join whatever game is running
+  code = (await host("new-game")).json.code;
+  const noTeam = await call(R.join, "/api/join", { name: "Gus" });
+  assert.equal(noTeam.status, 400, "once teams exist, players must pick one");
+  const badTeam = await call(R.join, "/api/join", { team: "NOPE", name: "Gus" });
+  assert.equal(badTeam.status, 404);
+  for (const [name, team] of [["Gus", kitchen], ["Hal", kitchen], ["Ivy", desk]]) {
+    const r = await call(R.join, "/api/join", { team, name });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.code, code);
+    tokens[name] = r.json.token;
+  }
+  assert.equal((await state("Gus")).json.me.team, "Kitchen");
+  const lobby = await call(R.screen, "/api/screen");
+  assert.equal(lobby.json.teamsEnabled, true);
+  assert.deepEqual(lobby.json.players.map((p: { team: string }) => p.team), ["Kitchen", "Kitchen", "Front Desk"]);
+
+  // One round: Gus and Ivy answer at the same moment, Hal does not answer
+  await host("start-round");
+  const rid = (await state("Gus")).json.round.id;
+  tick(3000 + 1000);
+  await answer("Gus", rid, letters("Leonardo DiCaprio"), true);
+  await answer("Ivy", rid, letters("Leonardo DiCaprio"), true);
+  tick(32000);
+  const scr = (await call(R.screen, "/api/screen")).json;
+  assert.equal(scr.leaderboard[0].team !== null, true);
+  const teamBoard = scr.teamBoard.map((t: { name: string; members: number; avgPoints: number; rank: number }) => [t.name, t.members, t.avgPoints, t.rank]);
+  // Kitchen has 970 points over 2 members = 485; Front Desk has 970 over 1 member
+  assert.deepEqual(teamBoard, [
+    ["Front Desk", 1, 970, 1],
+    ["Kitchen", 2, 485, 2],
+  ]);
+  const gus = (await state("Gus")).json.results;
+  assert.equal(gus.teamRank, 2);
+  assert.equal(gus.teamCount, 2);
 });

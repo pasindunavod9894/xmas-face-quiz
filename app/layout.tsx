@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from "next";
+import { APP_NAME, HOST_TEAM } from "@/lib/brand";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Guess the Eyes · Christmas Quiz",
-  description: "Christmas party quiz: guess the famous face from the eyes.",
+  title: `${APP_NAME} · Christmas Quiz`,
+  description: `Christmas party quiz by the ${HOST_TEAM}: guess who it is from the eyes.`,
 };
 
 export const viewport: Viewport = {

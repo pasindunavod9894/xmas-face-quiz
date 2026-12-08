@@ -1,6 +1,6 @@
 // Shapes shared by API routes and pages.
 import type { Pattern } from "./name";
-import type { LeaderRow, Result } from "./scoring";
+import type { LeaderRow, Result, TeamRow } from "./scoring";
 
 export type Crop = { x: number; y: number; w: number; h: number };
 
@@ -30,7 +30,7 @@ export type PlayerState = {
   serverNow: number;
   phase: Phase;
   session: { id: string; code: string; roundSeconds: number } | null;
-  me: { id: string; name: string; kicked: boolean } | null;
+  me: { id: string; name: string; team: string | null; kicked: boolean } | null;
   round: (RoundInfo & { canAnswer: boolean; eligibleNames: string[] }) | null;
   myAnswer: { letters: string[]; submitted: boolean } | null;
   results: {
@@ -41,6 +41,8 @@ export type PlayerState = {
     rank: number | null;
     totalPoints: number;
     playerCount: number;
+    teamRank: number | null;
+    teamCount: number;
   } | null;
   error?: string;
 };
@@ -49,7 +51,9 @@ export type ScreenState = {
   serverNow: number;
   phase: Phase;
   session: { id: string; code: string; roundSeconds: number } | null;
-  players: { id: string; name: string }[];
+  players: { id: string; name: string; team: string | null }[];
+  /** True when the host has made teams: players join with their team's QR code. */
+  teamsEnabled: boolean;
   round:
     | (RoundInfo & {
         imageUrl: string | null;
@@ -65,9 +69,10 @@ export type ScreenState = {
     answer: string;
     answeredCount: number;
     correctCount: number;
-    fastest: { name: string; seconds: number; points: number; result: Result }[];
+    fastest: { name: string; team: string | null; seconds: number; points: number; result: Result }[];
   } | null;
   leaderboard: (LeaderRow & { prevRank: number | null })[];
+  teamBoard: (TeamRow & { prevRank: number | null })[];
   error?: string;
 };
 
@@ -95,11 +100,12 @@ export type AdminState = {
   faces: AdminFace[];
   usedFaceIds: string[];
   nextFace: { id: string; answer: string } | null;
-  players: { id: string; name: string; kicked: boolean; hasDevice: boolean }[];
+  players: { id: string; name: string; team: string | null; kicked: boolean; hasDevice: boolean }[];
   round: { id: string; answer: string; suddenDeath: boolean; endsAt: number; startedAt: number } | null;
   answers: {
     id: string;
     playerName: string;
+    team: string | null;
     typedText: string;
     result: Result | null;
     points: number;
@@ -107,5 +113,8 @@ export type AdminState = {
     secondsLeft: number | null;
   }[];
   leaderboard: LeaderRow[];
+  teamBoard: TeamRow[];
   tiedForFirst: { id: string; name: string }[];
 };
+
+export type TeamInfo = { id: string; name: string; code: string };

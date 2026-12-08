@@ -1,6 +1,7 @@
 // POST /api/admin/action { action, ... } — every host button. Needs the x-host-password header.
 import {
   READY_MS,
+  randomCode,
   cleanName,
   derivePhase,
   ensureScored,
@@ -20,11 +21,9 @@ import { buildPattern, planHints } from "@/lib/name";
 import { tiedForFirst } from "@/lib/scoring";
 import { db } from "@/lib/supabase";
 
-const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I or O, they look like 1 and 0
-
 async function newCode(): Promise<string> {
   for (let i = 0; i < 20; i++) {
-    const code = Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+    const code = randomCode(4);
     const { data } = await db().from("sessions").select("id").eq("join_code", code).maybeSingle();
     if (!data) return code;
   }

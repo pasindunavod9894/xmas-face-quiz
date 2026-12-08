@@ -1,19 +1,24 @@
-# Guess the Eyes · Christmas Party Quiz
+# Guess the Who · Christmas Party Quiz
 
-Everyone plays on their own phone. The big screen shows a QR code, players scan it and enter their name.
+Run by the **Cater Care Team**.
+
+Everyone plays on their own phone, in teams. Each team has its own QR code (made in `/qr-generator`): members scan
+their team's code and enter their name.
 Each round shows a famous person's **eyes** on the big screen. Players have **30 seconds** to type the name
 into letter boxes on their phone. In the **last 15 seconds** hint letters drop in (at 15, 10 and 5 s).
-Faster correct answers score more, and the leaderboard updates after every round.
+Faster correct answers score more, and the leaderboard updates after every round, with an **Individual** tab
+(name – team) and a **Team** tab (average points per member, so small teams can beat big ones).
 
 Built with **Next.js 16** and **Supabase** (database + live updates + photo storage), deployed on **Vercel**.
 Designed for about **50 players** on Supabase's free plan. The full plan is in [`PLAN.md`](PLAN.md).
 
 | Page | Who | What |
 | --- | --- | --- |
-| `/` | Laptop on the projector | QR code + lobby, the eyes + countdown + hint boxes, results, leaderboard, final podium |
-| `/join` | Players' phones | Opened from the QR: enter a name |
+| `/` | Laptop on the projector | Lobby (players by team), the eyes + countdown + hint boxes, results, top-10 leaderboards, final podium |
+| `/join` | Players' phones | Opened from a team QR (`/join?team=CODE`): enter a name. Without a QR: pick the team from a list |
 | `/play` | Players' phones | Letter boxes, timer, Submit; results and rank |
 | `/admin` | Host (password) | Start rounds, end early, final leaderboard, sudden death, players, faces setup |
+| `/qr-generator` | Host (password) | Create teams, get each team's QR code: download as PNG, or print them all |
 
 ---
 
@@ -63,14 +68,18 @@ Same pages as above, now saved in Supabase.
 
 ## 5. Running the party
 
-1. **Before:** in `/admin → Faces`, upload each photo, type the **official spelling** (the boxes follow it exactly,
+1. **Teams:** open `/qr-generator` **on the live site address** (QR codes made on `localhost` don't work on phones),
+   type each team's name and press **Create QR code**. Print them (**Print all**) or send each team its PNG.
+   Team codes keep working across games, so you only do this once. Renaming a team keeps its QR code;
+   deleting a team makes its QR code stop working.
+2. **Faces:** in `/admin → Faces`, upload each photo, type the **official spelling** (the boxes follow it exactly,
    so pick the common one: "Messi" vs "Lionel Messi"), and drag a box around the eyes. Keep one spare face at the end
    for a possible sudden-death tie-break. Untick nothing else: the defaults match the plan.
-2. **On the night:** open `/` on the projector laptop (full screen with F11 / ⌃⌘F), open `/admin` on your phone,
-   press **Create game**. Players scan the QR.
-3. Press **Start round** → 3-2-1 → 30 seconds of typing → results appear on their own. Press **Start round** again
+3. **On the night:** open `/` on the projector laptop (full screen with F11 / ⌃⌘F), open `/admin` on your phone,
+   press **Create game**. Players scan their team's QR code.
+4. Press **Start round** → 3-2-1 → 30 seconds of typing → results appear on their own. Press **Start round** again
    for the next face. **End round now** stops a round early.
-4. After the last face press **Show final leaderboard**. If two or more players tie for 1st, a **Sudden death** button
+5. After the last face press **Show final leaderboard**. If two or more players tie for 1st, a **Sudden death** button
    appears: one extra face, only the tied players answer, first correct answer wins.
 
 Host tools during the game (`/admin → Players`): **Rename** a joke name, **Remove** a player, or **Reset device**
@@ -86,13 +95,17 @@ On the results list, **Accept** marks a disputed answer as correct and recalcula
 - **Hints:** 40% of the letters (rounded down, at least 1, at least 2 always hidden), first letter of each word first.
   An answer made only of hint letters counts as no answer.
 - **Submit is final.** Whatever is typed when time runs out is submitted automatically.
+- **Team ranking:** total team points ÷ team members (removed players don't count), then more correct answers per
+  member, otherwise shared. Every member counts, including those who joined late or didn't answer.
+- **Big screen:** shows the top 10. It switches between the Individual and Team tabs every 12 s; click a tab to stay on it.
+  The host page shows everyone.
 - **Ranking:** points → more correct answers → less total time on correct answers → fastest single correct answer →
   otherwise the rank is shared (shown as "=3rd"); a tie for 1st can be settled with sudden death.
 
 ## Checks
 
 ```bash
-npm test                     # 16 tests: name boxes, hints, scoring, tie-breaks, and full games through the API
+npm test                     # 18 tests: name boxes, hints, scoring, tie-breaks, teams, and full games through the API
 npm run build                # production build
 node scripts/load-test.mjs --url https://your-app.vercel.app --password YOUR_HOST_PASSWORD
 ```
@@ -103,10 +116,11 @@ times. Press **New game** in `/admin` afterwards to clear the bots. Don't run it
 ## Project layout
 
 ```
-app/                    pages (/, /join, /play, /admin) and API routes (app/api/*)
-components/             Screen (big screen), Play (phone), Join, Admin, Boxes, Visuals
+app/                    pages (/, /join, /play, /admin, /qr-generator) and API routes (app/api/*)
+components/             Screen (big screen), Play (phone), Join, Admin, QrGenerator, Boxes, Visuals
+lib/brand.ts            app name and host team name
 lib/name.ts             name → letter boxes, hint planning, typed-answer checks
-lib/scoring.ts          points, leaderboard and tie-breaks
+lib/scoring.ts          points, individual and team leaderboards, tie-breaks
 lib/game.ts             server-side game state, scoring rounds, what each screen sees
 lib/useGame.ts          live sync: Supabase Realtime + polling + server-corrected clock
 supabase/schema.sql     database setup (run once in Supabase)
@@ -115,6 +129,10 @@ tests/                  unit tests and full-game tests (in-memory database)
 ```
 
 ## Good to know
+
+- **Upgrading an existing Supabase project:** run [`supabase/schema.sql`](supabase/schema.sql) again. It adds the
+  `teams` table and the `players.team_id` column, and leaves your faces and old games alone.
+- If no teams exist, the game works as before: one QR code on the big screen and no Team tab.
 
 - Supabase pauses free projects after about a week with no activity. Open the dashboard and play a test game the
   day before the party.

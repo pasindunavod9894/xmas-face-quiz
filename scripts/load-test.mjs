@@ -49,9 +49,14 @@ async function req(path, body, host = false) {
 const host = (action, extra = {}) => req("/api/admin/action", { action, ...extra }, true);
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
+// Once the host has made teams, every player must join one: spread the bots over them.
+let teamCodes = null;
+
 async function bot(i, code, stop) {
   const name = `Bot ${i + 1}`;
-  const j = await req("/api/join", { code, name });
+  teamCodes ??= req("/api/teams").then((r) => (r.json.teams ?? []).map((t) => t.code));
+  const teams = await teamCodes;
+  const j = await req("/api/join", { code, name, team: teams.length ? teams[i % teams.length] : undefined });
   if (j.status !== 200) {
     console.log(`${name} could not join: ${j.json.error}`);
     return;

@@ -54,6 +54,11 @@ export default function Play({ code }: { code: string }) {
       return (
         <Centered>
           <p className="font-display text-3xl font-bold">You&apos;re in, {data.me.name}!</p>
+          {data.me.team && (
+            <p className="mt-2 text-lg">
+              Team <b className="text-gold">{data.me.team}</b>
+            </p>
+          )}
           <p className="mt-3 opacity-80">Waiting for the host to start. Keep this screen open.</p>
           <p className="mt-8 text-sm opacity-60">Each round: look at the eyes on the big screen and type who it is.</p>
         </Centered>
@@ -92,6 +97,11 @@ export default function Play({ code }: { code: string }) {
               <p className="mt-2 opacity-80">
                 of {data.results.playerCount} with <b className="text-gold">{data.results.totalPoints}</b> points
               </p>
+              {data.results.teamRank && (
+                <p className="mt-4 text-lg">
+                  {data.me.team} finished <b className="text-gold">{ordinal(data.results.teamRank)}</b> of {data.results.teamCount} teams
+                </p>
+              )}
             </>
           ) : (
             <p className="mt-4">Thanks for playing!</p>
@@ -306,6 +316,11 @@ function ResultsView({ data }: { data: PlayerState }) {
       {res.rank && (
         <p className="mt-8 text-xl">
           You&apos;re <b className="text-gold">{ordinal(res.rank)}</b> of {res.playerCount} · {res.totalPoints} pts
+        </p>
+      )}
+      {res.teamRank && data.me?.team && (
+        <p className="mt-2 opacity-85">
+          {data.me.team} is <b className="text-gold">{ordinal(res.teamRank)}</b> of {res.teamCount} teams
         </p>
       )}
       <p className="mt-6 text-sm opacity-60">Next face coming up…</p>
