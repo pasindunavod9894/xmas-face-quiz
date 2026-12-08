@@ -2,7 +2,7 @@
 // `team` is the team code from the team's QR link (/join?team=…). Every player joins a team.
 // It joins the active game (or the game with `code`, when given).
 import { randomUUID } from "node:crypto";
-import { cleanName, getSession, getTeamByCode, nameKey, type PlayerRow } from "@/lib/game";
+import { cleanName, getSession, getTeamByCode, getTeams, nameKey, type PlayerRow } from "@/lib/game";
 import { fail, handle, json } from "@/lib/http";
 import { db } from "@/lib/supabase";
 
@@ -22,12 +22,28 @@ export const POST = handle(async (req: Request) => {
   }
   if (session.phase === "final") return fail("This game has finished.", 409);
 
+  const token: string = typeof body.token === "string" ? body.token : "";
+  const ok = (t: string, p: { display_name: string }, teamName = team.name, alreadyJoined = false) =>
+    json({ token: t, name: p.display_name, code: session.join_code, team: teamName, alreadyJoined });
+
+  // One player per phone: a phone that already joined this game gets its player back,
+  // whatever name or team QR it uses now (no second player, no team switching).
+  if (token) {
+    const { data: mine } = await db()
+      .from("players")
+      .select("*")
+      .eq("session_id", session.id)
+      .eq("device_token", token)
+      .maybeSingle<PlayerRow>();
+    if (mine && !mine.kicked) {
+      const myTeam = (await getTeams()).find((t) => t.id === mine.team_id)?.name ?? team.name;
+      return ok(token, mine, myTeam, true);
+    }
+  }
+
   const name = cleanName(body.name);
   if (name.length < 2 || name.length > 16) return fail("Your name must be 2 to 16 characters.");
   const key = nameKey(name);
-  const token: string = typeof body.token === "string" ? body.token : "";
-  const ok = (t: string, p: { display_name: string }) =>
-    json({ token: t, name: p.display_name, code: session.join_code, team: team.name });
 
   const { data: existing } = await db()
     .from("players")

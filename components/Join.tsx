@@ -19,27 +19,30 @@ export default function Join({ initialCode, initialTeam }: { initialCode: string
   const [error, setError] = useState<string | null>(null);
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** This phone already joined the running game (one player per phone). */
+  const [already, setAlready] = useState<{ name: string; team: string | null; code: string } | null>(null);
 
   // Load the teams and the running game. Already joined on this phone? Go straight back to the game.
   useEffect(() => {
     let cancelled = false;
     fetch("/api/teams", { cache: "no-store" })
       .then((r) => r.json())
-      .then((t: TeamsInfo) => {
+      .then(async (t: TeamsInfo) => {
         if (cancelled) return;
-        setInfo(t);
         if (!initialTeam) {
           const last = localStorage.getItem(TEAM_KEY);
           if (last && t.teams.some((x) => x.code === last)) setTeam(last);
         }
+        // Check for an earlier join before showing the form, so a second QR cannot add a second player.
         const gameCode = (initialCode || t.session?.code || "").toUpperCase();
         const token = gameCode && localStorage.getItem(tokenKey(gameCode));
-        if (!token) return;
-        return fetch(`/api/state?code=${encodeURIComponent(gameCode)}&token=${encodeURIComponent(token)}`)
-          .then((r) => r.json())
-          .then((s) => {
-            if (!cancelled && s.me && !s.me.kicked) router.replace(`/play?code=${encodeURIComponent(gameCode)}`);
-          });
+        if (token) {
+          const s = await fetch(`/api/state?code=${encodeURIComponent(gameCode)}&token=${encodeURIComponent(token)}`)
+            .then((r) => r.json())
+            .catch(() => null);
+          if (!cancelled && s?.me && !s.me.kicked) setAlready({ name: s.me.name, team: s.me.team, code: gameCode });
+        }
+        if (!cancelled) setInfo(t);
       })
       .catch(() => {});
     return () => {
@@ -77,7 +80,7 @@ export default function Join({ initialCode, initialTeam }: { initialCode: string
         return;
       }
       writeStored("local", tokenKey(json.code), json.token);
-      writeStored("local", TEAM_KEY, team);
+      if (!json.alreadyJoined) writeStored("local", TEAM_KEY, team);
       router.push(`/play?code=${encodeURIComponent(json.code)}`);
     } catch {
       setError("No connection. Check your Wi-Fi or mobile data.");
@@ -99,6 +102,23 @@ export default function Join({ initialCode, initialTeam }: { initialCode: string
         </div>
         {!info ? (
           <Loader className="py-6" size={96} label="Loading" />
+        ) : already ? (
+          <div className="space-y-4 text-center">
+            <p className="text-lg">
+              You&apos;re already playing as <b className="text-gold">{already.name}</b>
+              {already.team && (
+                <>
+                  {" "}
+                  in <b className="text-gold">{already.team}</b>
+                </>
+              )}
+              .
+            </p>
+            <p className="text-sm opacity-70">One player per phone. To change your name or team, ask the host.</p>
+            <button type="button" className="btn btn-gold w-full text-lg" onClick={() => router.replace(`/play?code=${encodeURIComponent(already.code)}`)}>
+              Back to the game
+            </button>
+          </div>
         ) : teams.length === 0 ? (
           <p className="rounded-xl bg-black/30 p-4 text-center">
             The teams are not set up yet. Ask the host, then scan your team&apos;s QR code.

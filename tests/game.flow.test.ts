@@ -306,6 +306,13 @@ test("teams: join with a team QR code, team leaderboard uses averages", async ()
     tokens[name] = r.json.token;
   }
   assert.equal((await state("Gus")).json.me.team, "Kitchen");
+  // One player per phone: Gus's phone scanning the other team's QR with a new name gets Gus back
+  const twice = await call(R.join, "/api/join", { team: desk, name: "Gus Again", token: tokens.Gus });
+  assert.equal(twice.status, 200);
+  assert.equal(twice.json.alreadyJoined, true);
+  assert.equal(twice.json.name, "Gus");
+  assert.equal(twice.json.team, "Kitchen");
+  assert.equal(twice.json.token, tokens.Gus);
   const lobby = await call(R.screen, "/api/screen");
   assert.deepEqual(lobby.json.teams, ["Elves", "Kitchen", "Front Desk"]);
   assert.deepEqual(lobby.json.players.map((p: { team: string }) => p.team), ["Kitchen", "Kitchen", "Front Desk"]);
