@@ -3,6 +3,7 @@
 import { QRCodeCanvas } from "qrcode.react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import HostLogin from "@/components/HostLogin";
+import { Loader } from "@/components/Visuals";
 import { APP_NAME, HOST_TEAM } from "@/lib/brand";
 import { useHost } from "@/lib/useHost";
 import { useOrigin } from "@/lib/useStored";
@@ -113,7 +114,7 @@ export default function QrGenerator() {
       </form>
 
       {!teams ? (
-        <p className="opacity-70">Loading…</p>
+        <Loader className="py-16" label="Loading teams" />
       ) : teams.length === 0 ? (
         <p className="opacity-70 print:hidden">No teams yet. Create the first one above.</p>
       ) : (

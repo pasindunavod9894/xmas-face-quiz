@@ -118,3 +118,59 @@ export const BAUBLES = ["#C8343B", "#D4AF37", "#2E8B57", "#8FC8E8", "#8E4585"];
 export function baubleColour(i: number) {
   return BAUBLES[i % BAUBLES.length];
 }
+
+/** Loading state: a pair of eyes looking around inside a spinning gold ring, with bouncing baubles. */
+export function Loader({ label = "Loading", size = 120, className = "" }: { label?: string; size?: number; className?: string }) {
+  return (
+    <div role="status" aria-live="polite" className={`flex flex-col items-center gap-4 ${className}`}>
+      <svg width={size} height={size} viewBox="0 0 120 120" aria-hidden="true" className="drop-shadow-[0_0_24px_rgba(212,175,55,0.35)]">
+        <circle cx="60" cy="60" r="55" fill="none" stroke="rgba(212,175,55,0.15)" strokeWidth="4" />
+        <circle
+          className="loader-ring"
+          cx="60"
+          cy="60"
+          r="55"
+          fill="none"
+          stroke="#D4AF37"
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeDasharray="90 256"
+        />
+        <circle
+          className="loader-ring loader-ring-slow"
+          cx="60"
+          cy="60"
+          r="47"
+          fill="none"
+          stroke="#C8343B"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeDasharray="4 10"
+          opacity="0.8"
+        />
+        <g className="loader-eyes">
+          <ellipse cx="44" cy="60" rx="13" ry="15" fill="#F5F1E6" />
+          <ellipse cx="76" cy="60" rx="13" ry="15" fill="#F5F1E6" />
+          <g className="loader-pupils">
+            <circle cx="44" cy="62" r="6" fill="#0B1F1A" />
+            <circle cx="76" cy="62" r="6" fill="#0B1F1A" />
+            <circle cx="46" cy="59.5" r="1.8" fill="#F5F1E6" />
+            <circle cx="78" cy="59.5" r="1.8" fill="#F5F1E6" />
+          </g>
+        </g>
+      </svg>
+      <div className="flex items-end gap-2">
+        <span className="font-display text-xl font-bold tracking-wide opacity-90">{label}</span>
+        <span className="flex gap-1 pb-2">
+          {[0, 1, 2].map((i) => (
+            <span
+              key={i}
+              className="loader-dot block h-2 w-2 rounded-full"
+              style={{ background: baubleColour(i), animationDelay: `${i * 0.15}s` }}
+            />
+          ))}
+        </span>
+      </div>
+    </div>
+  );
+}

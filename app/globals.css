@@ -157,3 +157,54 @@ body {
     transform: translateY(0);
   }
 }
+
+/* Loader: eyes that look around and blink, inside a spinning gold ring */
+.loader-ring,
+.loader-eyes,
+.loader-pupils {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.loader-ring {
+  animation: loaderSpin 2.4s linear infinite;
+}
+.loader-ring-slow {
+  animation-duration: 6s;
+  animation-direction: reverse;
+}
+@keyframes loaderSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.loader-pupils {
+  animation: loaderLook 3.2s ease-in-out infinite;
+}
+@keyframes loaderLook {
+  0%, 12% { transform: translate(0, 0); }
+  22%, 40% { transform: translate(-5px, 1px); }
+  50%, 68% { transform: translate(5px, 1px); }
+  78%, 100% { transform: translate(0, -2px); }
+}
+.loader-eyes {
+  animation: loaderBlink 3.2s ease-in-out infinite;
+}
+@keyframes loaderBlink {
+  0%, 44%, 50%, 100% { transform: scaleY(1); }
+  47% { transform: scaleY(0.08); }
+}
+.loader-dot {
+  animation: loaderBounce 1.2s ease-in-out infinite;
+}
+@keyframes loaderBounce {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.5; }
+  40% { transform: translateY(-8px); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loader-ring,
+  .loader-eyes,
+  .loader-pupils,
+  .loader-dot {
+    animation: none;
+  }
+}

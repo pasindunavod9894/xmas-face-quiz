@@ -121,3 +121,7 @@ end $$;
 insert into storage.buckets (id, name, public)
 values ('faces', 'faces', true)
 on conflict (id) do nothing;
+
+-- Tell the Data API about new tables/columns right away
+-- (fixes "Could not find the table ... in the schema cache").
+notify pgrst, 'reload schema';

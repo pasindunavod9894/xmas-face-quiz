@@ -54,6 +54,8 @@ export type ScreenState = {
   players: { id: string; name: string; team: string | null }[];
   /** True when the host has made teams: players join with their team's QR code. */
   teamsEnabled: boolean;
+  /** Every team's name, oldest first (the lobby shows teams nobody has joined yet, too). */
+  teams: string[];
   round:
     | (RoundInfo & {
         imageUrl: string | null;

@@ -4,7 +4,7 @@ import confetti from "canvas-confetti";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useMemo, useState } from "react";
 import Boxes from "@/components/Boxes";
-import { EyesImage, Ring, Snow, baubleColour } from "@/components/Visuals";
+import { EyesImage, Loader, Ring, Snow, baubleColour } from "@/components/Visuals";
 import { APP_NAME, HOST_TEAM } from "@/lib/brand";
 import { ordinal } from "@/lib/scoring";
 import type { ScreenState } from "@/lib/types";
@@ -21,7 +21,7 @@ export default function Screen({ code }: { code: string | null }) {
   if (!data) {
     return (
       <Shell>
-        <p className="m-auto text-2xl opacity-70">{error ?? "Loading…"}</p>
+        <Loader className="m-auto" size={180} label={error ? `${error} · retrying` : "Getting the game ready"} />
       </Shell>
     );
   }
@@ -123,11 +123,19 @@ function Lobby({ data, joinUrl }: { data: ScreenState; joinUrl: string }) {
 
 /** Lobby when the host has made teams: players scan their own team's QR code. */
 function TeamLobby({ data, joinUrl }: { data: ScreenState; joinUrl: string }) {
-  const groups = new Map<string, string[]>();
-  for (const p of data.players) {
+  // Every team gets a card (even before anyone joins), newest players first.
+  const groups = new Map<string, string[]>(data.teams.map((t) => [t, []]));
+  for (const p of [...data.players].reverse()) {
     const key = p.team ?? "No team";
     groups.set(key, [...(groups.get(key) ?? []), p.name]);
   }
+  const cards = [...groups.entries()];
+  // Cards share the panel evenly; each shows as many names as fit and a "+N more" chip for the rest.
+  const n = Math.max(1, cards.length);
+  const cols = n === 1 ? 1 : n <= 4 ? 2 : 3;
+  const rows = Math.ceil(n / cols);
+  const perCard = n === 1 ? 48 : Math.max(4, Math.floor(48 / n));
+  const small = n > 4;
   const host = joinUrl.replace(/^https?:\/\//, "").split("/")[0];
   return (
     <div className="grid flex-1 grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-center gap-[4vw]">
@@ -142,25 +150,46 @@ function TeamLobby({ data, joinUrl }: { data: ScreenState; joinUrl: string }) {
       </div>
       <div className="card flex h-[78vh] flex-col p-6">
         <div className="mb-4 flex items-baseline justify-between">
-          <h2 className="font-display text-4xl font-bold">Players</h2>
+          <h2 className="font-display text-4xl font-bold">
+            Players <span className="text-2xl font-normal opacity-60">in {data.teams.length} teams</span>
+          </h2>
           <span className="font-display text-5xl font-extrabold text-gold">{data.players.length}</span>
         </div>
-        <div className="grid content-start gap-4 overflow-hidden xl:grid-cols-2">
-          {[...groups.entries()].map(([team, names], ti) => (
-            <div key={team} className="rounded-2xl bg-black/25 p-3">
-              <p className="mb-2 flex items-baseline justify-between font-display text-2xl font-bold" style={{ color: baubleColour(ti) }}>
-                {team} <span className="text-lg opacity-80">{names.length}</span>
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {names.map((n) => (
-                  <span key={n} className="pop-in rounded-full bg-ivory/90 px-3 py-1 text-lg font-bold text-pine">
-                    {n}
-                  </span>
-                ))}
+        <div
+          className="grid min-h-0 flex-1 gap-3"
+          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
+        >
+          {cards.map(([team, names], ti) => {
+            const shown = names.length > perCard ? names.slice(0, perCard - 1) : names;
+            const more = names.length - shown.length;
+            return (
+              <div key={team} className="flex min-h-0 flex-col overflow-hidden rounded-2xl bg-black/25 p-3">
+                <p
+                  className={`mb-2 flex items-baseline justify-between gap-2 font-display font-bold ${small ? "text-xl" : "text-2xl"}`}
+                  style={{ color: baubleColour(ti) }}
+                >
+                  <span className="truncate">{team}</span>
+                  <span className={`shrink-0 ${small ? "text-2xl" : "text-3xl"}`}>{names.length}</span>
+                </p>
+                <div className="flex flex-wrap content-start gap-1.5 overflow-hidden">
+                  {shown.map((name) => (
+                    <span
+                      key={name}
+                      className={`pop-in rounded-full bg-ivory/90 font-bold text-pine ${small ? "px-2.5 py-0.5 text-base" : "px-3 py-1 text-lg"}`}
+                    >
+                      {name}
+                    </span>
+                  ))}
+                  {more > 0 && (
+                    <span className={`rounded-full bg-ivory/20 font-bold ${small ? "px-2.5 py-0.5 text-base" : "px-3 py-1 text-lg"}`}>
+                      +{more} more
+                    </span>
+                  )}
+                  {names.length === 0 && <span className="text-base opacity-50">Waiting for players…</span>}
+                </div>
               </div>
-            </div>
-          ))}
-          {data.players.length === 0 && <p className="text-xl opacity-60">Waiting for the first player…</p>}
+            );
+          })}
         </div>
       </div>
     </div>
@@ -238,7 +267,7 @@ function Question({ data, msLeft }: { data: ScreenState; msLeft: number }) {
 function Results({ data }: { data: ScreenState }) {
   const r = data.round;
   const res = data.results;
-  if (!r || !res) return <p className="m-auto text-2xl">Scoring…</p>;
+  if (!r || !res) return <Loader className="m-auto" size={180} label="Scoring" />;
   const voters = r.suddenDeath ? r.eligibleNames.length : data.players.length;
   return (
     <div className="grid flex-1 grid-cols-[1.1fr_1fr] gap-[3vw]">

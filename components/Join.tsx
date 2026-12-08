@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Snow } from "@/components/Visuals";
+import { Loader, Snow } from "@/components/Visuals";
 import { APP_NAME, HOST_TEAM } from "@/lib/brand";
 import { writeStored } from "@/lib/useStored";
 
@@ -101,7 +101,7 @@ export default function Join({ initialCode, initialTeam }: { initialCode: string
           <p className="mt-1 text-xs uppercase tracking-widest opacity-60">by {HOST_TEAM}</p>
         </div>
         {!info ? (
-          <p className="text-center opacity-70">Loading…</p>
+          <Loader className="py-6" size={96} label="Loading" />
         ) : (
           <>
             {useTeams && qrTeam && (

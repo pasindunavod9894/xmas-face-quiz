@@ -2,7 +2,7 @@
 // Host page: game controls, round answers (with Accept), leaderboard, players, faces setup.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import HostLogin from "@/components/HostLogin";
-import { EyesImage } from "@/components/Visuals";
+import { EyesImage, Loader } from "@/components/Visuals";
 import { APP_NAME, HOST_TEAM } from "@/lib/brand";
 import { buildPattern } from "@/lib/name";
 import { ordinal } from "@/lib/scoring";
@@ -89,7 +89,7 @@ export default function Admin() {
         </p>
       )}
       {!state ? (
-        <p className="opacity-70">Loading…</p>
+        <Loader className="py-16" label="Loading" />
       ) : tab === "game" ? (
         <GameTab state={state} now={now} act={act} busy={busy} />
       ) : tab === "faces" ? (

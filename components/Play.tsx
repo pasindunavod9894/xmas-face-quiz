@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import Boxes from "@/components/Boxes";
 import { tokenKey } from "@/components/Join";
-import { Snow } from "@/components/Visuals";
+import { Loader, Snow } from "@/components/Visuals";
 import { ordinal } from "@/lib/scoring";
 import type { PlayerState } from "@/lib/types";
 import { initTyping, overlayHints, resolveCursor, typingReducer } from "@/lib/typing";
@@ -34,7 +34,13 @@ export default function Play({ code }: { code: string }) {
     }
   }, [data, token, code, router]);
 
-  if (!data) return <Centered>{error ?? "Connecting…"}</Centered>;
+  if (!data)
+    return (
+      <Centered>
+        <Loader label={error ? "Reconnecting" : "Connecting"} />
+        {error && <p className="mt-3 text-sm opacity-60">{error}</p>}
+      </Centered>
+    );
   if (data.error === "no-game")
     return (
       <Centered>
@@ -44,7 +50,12 @@ export default function Play({ code }: { code: string }) {
         </button>
       </Centered>
     );
-  if (!data.me) return <Centered>Connecting…</Centered>;
+  if (!data.me)
+    return (
+      <Centered>
+        <Loader label="Connecting" />
+      </Centered>
+    );
   if (data.me.kicked) return <Centered>The host removed you from this game.</Centered>;
 
   const t = now();
@@ -75,7 +86,12 @@ export default function Play({ code }: { code: string }) {
       );
     case "typing":
     case "closing":
-      if (!r) return <Centered>Loading round…</Centered>;
+      if (!r)
+        return (
+          <Centered>
+            <Loader label="Loading round" />
+          </Centered>
+        );
       if (!r.canAnswer)
         return (
           <Centered>
@@ -298,7 +314,12 @@ function Typing({ data, code, token, now }: { data: PlayerState; code: string; t
 
 function ResultsView({ data }: { data: PlayerState }) {
   const res = data.results;
-  if (!res) return <Centered>Checking answers…</Centered>;
+  if (!res)
+    return (
+      <Centered>
+        <Loader label="Checking answers" />
+      </Centered>
+    );
   const badge = {
     correct: { text: `Correct! +${res.points}`, cls: "bg-emerald-500/25 text-emerald-300" },
     close: { text: `Partly right! +${res.points}`, cls: "bg-amber-400/20 text-amber-300" },
