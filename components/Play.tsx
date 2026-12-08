@@ -291,7 +291,7 @@ function ResultsView({ data }: { data: PlayerState }) {
   if (!res) return <Centered>Checking answers…</Centered>;
   const badge = {
     correct: { text: `Correct! +${res.points}`, cls: "bg-emerald-500/25 text-emerald-300" },
-    close: { text: `So close! +${res.points}`, cls: "bg-amber-400/20 text-amber-300" },
+    close: { text: `Partly right! +${res.points}`, cls: "bg-amber-400/20 text-amber-300" },
     wrong: { text: "Not quite", cls: "bg-crimson/25 text-red-200" },
     blank: { text: "No answer", cls: "bg-ivory/10 text-ivory" },
   }[res.result ?? "blank"];

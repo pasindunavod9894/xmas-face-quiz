@@ -137,7 +137,8 @@ test("full game: join, rounds, hints, scoring, ties, sudden death", async () => 
   tick(5000);
   assert.equal(Object.keys((await state("Cat")).json.round.hints).length, 4);
   tick(5000);
-  assert.equal(Object.keys((await state("Cat")).json.round.hints).length, 6);
+  const allHints = (await state("Cat")).json.round.hints as Record<string, string>;
+  assert.equal(Object.keys(allHints).length, 6);
 
   tick(5000 + 500); // time is up, inside the 2 s grace
   s = await state("Ann");
@@ -152,8 +153,11 @@ test("full game: join, rounds, hints, scoring, ties, sudden death", async () => 
   assert.equal(s.json.results.result, "correct");
   assert.equal(s.json.results.points, 940);
   const cat = (await state("Cat")).json.results;
-  assert.equal(cat.result, "close");
-  assert.equal(cat.points, 50, "draft counts with 0 s left; close = half of 100");
+  // Draft counts with 0 s left (full = 100) and all 6 hints given. The typo is in the last box:
+  // if that box became a hint, the other 10 are all right (correct); otherwise 9 of 10 (partial credit).
+  const typoIsHint = "15" in allHints;
+  assert.equal(cat.result, typoIsHint ? "correct" : "close");
+  assert.equal(cat.points, typoIsHint ? 100 : 90);
 
   const scr = await call(R.screen, `/api/screen?code=${code}`);
   assert.equal(scr.json.phase, "results");
@@ -181,7 +185,9 @@ test("full game: join, rounds, hints, scoring, ties, sudden death", async () => 
   const b2 = (await state("Ben")).json.results;
   assert.equal(b2.result, "correct");
   assert.equal(b2.points, 700);
-  assert.equal((await state("Cat")).json.results.result, "wrong", "short names never get 'close'");
+  const c2 = (await state("Cat")).json.results;
+  assert.equal(c2.result, "close", "short names get partial credit too");
+  assert.equal(c2.points, 525, "3 of 4 letters right = 700 × 3/4");
 
   // Host accepts Cat's round-2 answer (e.g. a disputed spelling) — then undoes it
   let ov = await call(R.overview, "/api/admin/overview", undefined, true);
@@ -189,7 +195,7 @@ test("full game: join, rounds, hints, scoring, ties, sudden death", async () => 
   await host("accept", { answerId: catAnswer.id });
   assert.equal((await state("Cat")).json.results.points, 700);
   await host("accept", { answerId: catAnswer.id });
-  assert.equal((await state("Cat")).json.results.points, 0);
+  assert.equal((await state("Cat")).json.results.points, 525);
 
   // --- final: Ann and Ben are tied on every tie-break → shared 1st, sudden death
   assert.equal((await host("final")).status, 200);
@@ -215,7 +221,7 @@ test("full game: join, rounds, hints, scoring, ties, sudden death", async () => 
   assert.deepEqual(fin.json.leaderboard.map((r: { name: string; rank: number; points: number }) => [r.name, r.rank, r.points]), [
     ["Ben", 1, 1640],
     ["Ann", 2, 1640],
-    ["Cat", 3, 50],
+    ["Cat", 3, (typoIsHint ? 100 : 90) + 525],
   ]);
   assert.equal((await state("Ben")).json.results.rank, 1);
   const noFaces = await host("start-round");

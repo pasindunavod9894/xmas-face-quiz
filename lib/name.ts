@@ -109,18 +109,27 @@ export function sanitizeTyped(input: unknown, n: number): string[] {
   });
 }
 
-export type Comparison = { filled: number; mismatches: number };
+/**
+ * filled = boxes the player typed in, mismatches = boxes that are wrong or empty,
+ * correct = boxes the player typed right, toType = boxes the player had to type (not hints).
+ */
+export type Comparison = { filled: number; mismatches: number; correct: number; toType: number };
 
 /** `given` = hint positions: letters there were filled in by the game, not typed by the player. */
 export function compareTyped(typed: string[], letters: string[], given: Set<number> = new Set()): Comparison {
   let filled = 0;
   let mismatches = 0;
+  let correct = 0;
+  let toType = 0;
   letters.forEach((expected, i) => {
     const t = typed[i] ?? "";
-    if (t && !given.has(i)) filled++;
+    const hint = given.has(i);
+    if (!hint) toType++;
+    if (t && !hint) filled++;
+    if (t === expected && !hint) correct++;
     if (t !== expected) mismatches++;
   });
-  return { filled, mismatches };
+  return { filled, mismatches, correct, toType };
 }
 
 /** Display a typed answer back in the shape of the name, e.g. "LEONARDO DI_APRIO". */

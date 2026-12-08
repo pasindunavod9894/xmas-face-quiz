@@ -81,7 +81,7 @@ On the results list, **Accept** marks a disputed answer as correct and recalcula
 
 - **Points:** correct = 100 + 900 × (seconds left ÷ 30), measured on the server to the millisecond.
   28 s left = 940 · 16 s = 580 · 8 s = 340 · auto-submitted at 0 s = 100 · wrong or blank = 0.
-- **Close:** exactly one wrong letter on a name with 8+ letters = half points (switch off in `/admin`).
+- **Partly right:** points × (letters typed right ÷ letters to type). Hint letters the player could see when they locked in don't count. Switch off in `/admin`.
 - **Matching:** case and accents ignored (BEYONCE = Beyoncé); hyphens, apostrophes and dots are pre-filled.
 - **Hints:** 40% of the letters (rounded down, at least 1, at least 2 always hidden), first letter of each word first.
   An answer made only of hint letters counts as no answer.

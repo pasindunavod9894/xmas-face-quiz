@@ -10,13 +10,14 @@ import {
   getSession,
   loadLeaderboard,
   nameKey,
+  scoreAnswer,
   type AnswerRow,
   type RoundRow,
   type SessionRow,
 } from "@/lib/game";
 import { fail, handle, json, requireHost } from "@/lib/http";
 import { buildPattern, planHints } from "@/lib/name";
-import { evaluate, tiedForFirst } from "@/lib/scoring";
+import { tiedForFirst } from "@/lib/scoring";
 import { db } from "@/lib/supabase";
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I or O, they look like 1 and 0
@@ -90,16 +91,7 @@ async function rescore(answerId: string) {
   if (!round) return;
   const { data: session } = await db().from("sessions").select("*").eq("id", round.session_id).single<SessionRow>();
   if (!session) return;
-  const submitted = a.final !== null;
-  const { result, points } = evaluate({
-    typed: (a.final ?? a.draft ?? []) as string[],
-    letters: round.letters,
-    msLeft: submitted ? (a.ms_left ?? 0) : 0,
-    roundMs: session.round_seconds * 1000,
-    closeRule: session.close_rule,
-    accepted: a.accepted,
-    hintIndexes: round.hint_plan.flat(),
-  });
+  const { result, points } = scoreAnswer(session, round, a);
   await db().from("answers").update({ result, points }).eq("id", a.id);
 }
 

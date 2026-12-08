@@ -79,11 +79,24 @@ test("evaluate: correct, close, wrong, blank, accepted", () => {
   assert.deepEqual(evaluate({ ...base, typed: [...letters] }), { result: "correct", points: 580 });
   const typo = [...letters];
   typo[3] = "X";
-  assert.deepEqual(evaluate({ ...base, typed: typo }), { result: "close", points: 290 });
+  // Partial credit: 15 of 16 right = 580 × 15/16
+  assert.deepEqual(evaluate({ ...base, typed: typo }), { result: "close", points: 544 });
   assert.equal(evaluate({ ...base, typed: typo, closeRule: false }).result, "wrong");
   const two = [...typo];
   two[4] = "X";
-  assert.equal(evaluate({ ...base, typed: two }).result, "wrong");
+  assert.deepEqual(evaluate({ ...base, typed: two }), { result: "close", points: 508 });
+  // Half the name typed (first word only) = 8/16 = half points
+  const half = letters.map((c, i) => (i < 8 ? c : ""));
+  assert.deepEqual(evaluate({ ...base, typed: half }), { result: "close", points: 290 });
+  // Visible hints don't count: 2 hints + 7 of the other 14 typed right = 580 × 7/14
+  const halfHints = letters.map((c, i) => (i < 8 ? c : ""));
+  assert.deepEqual(evaluate({ ...base, typed: halfHints, hintIndexes: [0, 8] }).points, 290);
+  // Every non-hint box right, a stray letter under a hint box = still correct
+  const underHint = [...letters];
+  underHint[8] = "X";
+  assert.deepEqual(evaluate({ ...base, typed: underHint, hintIndexes: [0, 8] }), { result: "correct", points: 580 });
+  // Nothing typed right = wrong
+  assert.equal(evaluate({ ...base, typed: letters.map(() => "X") }).result, "wrong");
   assert.deepEqual(evaluate({ ...base, typed: letters.map(() => "") }), { result: "blank", points: 0 });
   assert.deepEqual(evaluate({ ...base, typed: two, accepted: true }), { result: "correct", points: 580 });
   // Only hint letters in the boxes (player typed nothing) = blank, not wrong
@@ -93,11 +106,11 @@ test("evaluate: correct, close, wrong, blank, accepted", () => {
   const hintsPlus = [...hintsOnly];
   hintsPlus[1] = "Q";
   assert.equal(evaluate({ ...base, typed: hintsPlus, hintIndexes: [0, 8] }).result, "wrong");
-  // short names never get "close"
+  // short names get partial credit too: 4 of 5 = 580 × 4/5
   const short = buildPattern("Messi").letters;
   const s = [...short];
   s[0] = "X";
-  assert.equal(evaluate({ ...base, letters: short, typed: s }).result, "wrong");
+  assert.deepEqual(evaluate({ ...base, letters: short, typed: s }), { result: "close", points: 464 });
 });
 
 test("leaderboard tie-breaks and shared ranks", () => {

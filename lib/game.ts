@@ -139,28 +139,36 @@ export function derivePhase(session: SessionRow | null, round: RoundRow | null, 
   return "results";
 }
 
+/**
+ * Score one answer. A locked-in answer keeps its time left; an unsubmitted draft counts with 0 s left.
+ * Only the hints visible when the player locked in (or all of them, for a draft) are treated as given.
+ */
+export function scoreAnswer(session: SessionRow, round: RoundRow, a: AnswerRow) {
+  const submitted = a.final !== null;
+  const msLeft = submitted ? (a.ms_left ?? 0) : 0;
+  const endsAt = t(round.ends_at);
+  const seen = revealedHints(round.hint_plan, round.letters, endsAt, endsAt - msLeft);
+  const { result, points } = evaluate({
+    typed: (a.final ?? a.draft ?? []) as string[],
+    letters: round.letters,
+    msLeft,
+    roundMs: session.round_seconds * 1000,
+    closeRule: session.close_rule,
+    accepted: a.accepted,
+    hintIndexes: Object.keys(seen).map(Number),
+  });
+  return { result, points, msLeft };
+}
+
 /** Score a finished round once (safe to call repeatedly / concurrently: results are deterministic). */
 export async function ensureScored(session: SessionRow, round: RoundRow, force = false): Promise<RoundRow> {
   if (round.scored_at && !force) return round;
   if (Date.now() < t(round.ends_at) + GRACE_MS) return round;
   const answers = await getAnswers([round.id]);
-  const roundMs = session.round_seconds * 1000;
   await Promise.all(
     answers.map((a) => {
-      const submitted = a.final !== null;
-      const { result, points } = evaluate({
-        typed: (a.final ?? a.draft ?? []) as string[],
-        letters: round.letters,
-        msLeft: submitted ? (a.ms_left ?? 0) : 0,
-        roundMs,
-        closeRule: session.close_rule,
-        accepted: a.accepted,
-        hintIndexes: round.hint_plan.flat(),
-      });
-      return db()
-        .from("answers")
-        .update({ result, points, ms_left: submitted ? a.ms_left : 0 })
-        .eq("id", a.id);
+      const { result, points, msLeft } = scoreAnswer(session, round, a);
+      return db().from("answers").update({ result, points, ms_left: msLeft }).eq("id", a.id);
     }),
   );
   const scoredAt = new Date(Date.now()).toISOString();

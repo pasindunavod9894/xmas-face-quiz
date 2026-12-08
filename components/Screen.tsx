@@ -202,7 +202,7 @@ function Results({ data }: { data: ScreenState }) {
           {res.fastest.map((f, i) => (
             <div key={f.name} className="slide-up flex justify-between py-1 text-2xl" style={{ animationDelay: `${i * 0.12}s` }}>
               <span>
-                {i + 1}. {f.name} {f.result === "close" && <span className="text-base text-amber-300">close</span>}
+                {i + 1}. {f.name} {f.result === "close" && <span className="text-base text-amber-300">partly</span>}
               </span>
               <span className="font-mono">
                 {f.seconds.toFixed(1)}s · <b className="text-gold">+{f.points}</b>

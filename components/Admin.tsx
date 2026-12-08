@@ -212,7 +212,7 @@ function GameTab({ state, now, act, busy }: { state: AdminState; now: number; ac
         <div className="flex flex-wrap items-center gap-6 border-t border-ivory/10 pt-3 text-sm">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={s.closeRule} onChange={(e) => act("settings", { closeRule: e.target.checked })} />
-            Half points for one wrong letter (names of 8+ letters)
+            Partial credit: points for the share of letters typed right
           </label>
           <label className="flex items-center gap-2">
             Seconds per round

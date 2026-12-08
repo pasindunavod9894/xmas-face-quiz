@@ -9,26 +9,29 @@ export function speedPoints(msLeft: number, roundMs: number): number {
   return Math.round(100 + 900 * f);
 }
 
-/** "Close" = exactly one wrong or empty box, only for names of 8+ letters. */
-export const CLOSE_MIN_LETTERS = 8;
-
+/**
+ * correct = every box right; close = partly right (partial credit, if the host has it on);
+ * wrong = no typed letter right; blank = nothing typed.
+ */
 export function evaluate(opts: {
   typed: string[];
   letters: string[];
   msLeft: number;
   roundMs: number;
-  closeRule: boolean;
+  closeRule: boolean; // partial credit on/off
   accepted: boolean;
-  hintIndexes?: number[]; // boxes the game filled in; an answer made only of hints is "blank"
+  hintIndexes?: number[]; // hint boxes the player could see; an answer made only of hints is "blank"
 }): { result: Result; points: number } {
   const { typed, letters, msLeft, roundMs, closeRule, accepted, hintIndexes = [] } = opts;
   const full = speedPoints(msLeft, roundMs);
   if (accepted) return { result: "correct", points: full };
-  const { filled, mismatches } = compareTyped(typed, letters, new Set(hintIndexes));
+  const { filled, mismatches, correct, toType } = compareTyped(typed, letters, new Set(hintIndexes));
   if (filled === 0) return { result: "blank", points: 0 };
-  if (mismatches === 0) return { result: "correct", points: full };
-  if (closeRule && letters.length >= CLOSE_MIN_LETTERS && mismatches === 1) {
-    return { result: "close", points: Math.round(full / 2) };
+  // Every box the player had to type is right (hint boxes show the right letter anyway).
+  if (mismatches === 0 || correct === toType) return { result: "correct", points: full };
+  // Partial credit ("close"): full points × share of the boxes the player had to type that they got right.
+  if (closeRule && correct > 0 && toType > 0) {
+    return { result: "close", points: Math.round((full * correct) / toType) };
   }
   return { result: "wrong", points: 0 };
 }
