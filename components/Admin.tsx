@@ -295,7 +295,7 @@ function AdminLeaderboard({ state }: { state: AdminState }) {
         </>
       ) : (
         <>
-          <p className="mb-2 text-sm opacity-70">Ranked on average points per member, so team size does not matter.</p>
+          <p className="mb-2 text-sm opacity-70">Each round the team scores its points ÷ the members who answered that round (right or wrong); rounds are added up. Team size and people sitting a round out don&apos;t matter.</p>
           {state.teamBoard.length === 0 && <p className="opacity-60">No team players yet</p>}
           {state.teamBoard.map((t) => (
             <div key={t.teamId} className="flex justify-between gap-2 border-b border-ivory/10 py-1">
@@ -304,7 +304,7 @@ function AdminLeaderboard({ state }: { state: AdminState }) {
                 {t.name} <span className="text-sm opacity-60">({t.members} {t.members === 1 ? "player" : "players"})</span>
               </span>
               <span className="font-mono text-sm">
-                {Math.round(t.avgPoints)} avg · {t.totalPoints} total
+                {Math.round(t.score)} score · {t.totalPoints} total
               </span>
             </div>
           ))}
@@ -519,54 +519,29 @@ function FaceCard({
 }) {
   const [crop, setCrop] = useState<Crop>(face.eyes_crop);
   const [answer, setAnswer] = useState(face.answer);
-  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
-  const box = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState(false);
   // Follow the saved crop when it changes on the server, but never while the host is dragging
   // (the page refreshes every 2 s, which used to reset the box mid-drag).
   const savedKey = JSON.stringify(face.eyes_crop);
   const [seenKey, setSeenKey] = useState(savedKey);
-  if (savedKey !== seenKey && !dragStart) {
+  if (savedKey !== seenKey && !dragging) {
     setSeenKey(savedKey);
     setCrop(face.eyes_crop);
   }
 
-  const point = (e: React.PointerEvent) => {
-    const r = box.current!.getBoundingClientRect();
-    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
-  };
-
   return (
-    <section className={`card grid gap-4 p-4 md:grid-cols-[300px_1fr] ${used ? "opacity-60" : ""}`}>
+    <section className={`card grid gap-4 p-4 md:grid-cols-[360px_1fr] ${used ? "opacity-60" : ""}`}>
       <div>
-        <div
-          ref={box}
-          className="relative cursor-crosshair touch-none select-none overflow-hidden rounded-xl"
-          onPointerDown={(e) => {
-            (e.target as HTMLElement).setPointerCapture(e.pointerId);
-            const start = point(e);
-            setDragStart(start);
-            setCrop({ ...start, w: 0, h: 0 });
-          }}
-          onPointerMove={(e) => {
-            if (!dragStart) return;
-            const p = point(e);
-            const s = dragStart;
-            setCrop({ x: Math.min(s.x, p.x), y: Math.min(s.y, p.y), w: Math.abs(p.x - s.x), h: Math.abs(p.y - s.y) });
-          }}
-          onPointerUp={() => {
-            setDragStart(null);
-            if (crop.w > 0.02 && crop.h > 0.02) onPatch({ eyes_crop: crop });
-            else setCrop(face.eyes_crop);
-          }}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={face.image_url} alt={face.answer} className="pointer-events-none w-full" draggable={false} />
-          <div
-            className="pointer-events-none absolute border-2 border-gold shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]"
-            style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }}
-          />
-        </div>
-        <p className="mt-1 text-xs opacity-60">Drag on the photo to frame the eyes</p>
+        <CropEditor
+          src={face.image_url}
+          alt={face.answer}
+          crop={crop}
+          onChange={setCrop}
+          onDragChange={setDragging}
+          onCommit={(c) => onPatch({ eyes_crop: c })}
+          onCancel={() => setCrop(face.eyes_crop)}
+        />
+        <p className="mt-1 text-xs opacity-60">Drag the box to move it, drag its edges or corners to resize, or drag outside it to draw a new one.</p>
       </div>
       <div className="space-y-3">
         <div className="flex items-center gap-2">
@@ -598,5 +573,132 @@ function FaceCard({
         <EyesImage url={face.image_url} crop={crop.w > 0 ? crop : face.eyes_crop} imgW={face.img_w} imgH={face.img_h} full={face.show_full_photo} className="max-h-40 w-full" />
       </div>
     </section>
+  );
+}
+
+type Mode = "draw" | "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+const MIN_CROP = 0.03; // smallest box: 3% of the photo each way
+const HANDLES: { mode: Mode; cls: string; cursor: string }[] = [
+  { mode: "nw", cls: "-left-1.5 -top-1.5", cursor: "nwse-resize" },
+  { mode: "n", cls: "left-1/2 -top-1.5 -translate-x-1/2", cursor: "ns-resize" },
+  { mode: "ne", cls: "-right-1.5 -top-1.5", cursor: "nesw-resize" },
+  { mode: "e", cls: "-right-1.5 top-1/2 -translate-y-1/2", cursor: "ew-resize" },
+  { mode: "se", cls: "-right-1.5 -bottom-1.5", cursor: "nwse-resize" },
+  { mode: "s", cls: "left-1/2 -bottom-1.5 -translate-x-1/2", cursor: "ns-resize" },
+  { mode: "sw", cls: "-left-1.5 -bottom-1.5", cursor: "nesw-resize" },
+  { mode: "w", cls: "-left-1.5 top-1/2 -translate-y-1/2", cursor: "ew-resize" },
+];
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** Next crop for a drag from `start` to `p` (both in fractions of the photo), starting from `orig`. */
+function dragCrop(mode: Mode, orig: Crop, start: { x: number; y: number }, p: { x: number; y: number }): Crop {
+  if (mode === "draw") {
+    return { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) };
+  }
+  const dx = p.x - start.x;
+  const dy = p.y - start.y;
+  if (mode === "move") {
+    return { ...orig, x: clamp(orig.x + dx, 0, 1 - orig.w), y: clamp(orig.y + dy, 0, 1 - orig.h) };
+  }
+  let { x, y, w, h } = orig;
+  if (mode.includes("w")) {
+    const right = orig.x + orig.w;
+    x = clamp(orig.x + dx, 0, right - MIN_CROP);
+    w = right - x;
+  }
+  if (mode.includes("e")) w = clamp(orig.w + dx, MIN_CROP, 1 - orig.x);
+  if (mode.includes("n")) {
+    const bottom = orig.y + orig.h;
+    y = clamp(orig.y + dy, 0, bottom - MIN_CROP);
+    h = bottom - y;
+  }
+  if (mode.includes("s")) h = clamp(orig.h + dy, MIN_CROP, 1 - orig.y);
+  return { x, y, w, h };
+}
+
+/** The photo at its full width with a crop box on top: move it, resize it from any edge or corner, or draw a new one. */
+function CropEditor({
+  src,
+  alt,
+  crop,
+  onChange,
+  onDragChange,
+  onCommit,
+  onCancel,
+}: {
+  src: string;
+  alt: string;
+  crop: Crop;
+  onChange: (c: Crop) => void;
+  onDragChange: (dragging: boolean) => void;
+  onCommit: (c: Crop) => void;
+  onCancel: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ mode: Mode; start: { x: number; y: number }; orig: Crop; last: Crop } | null>(null);
+
+  const point = (e: React.PointerEvent) => {
+    const r = box.current!.getBoundingClientRect();
+    return { x: clamp((e.clientX - r.left) / r.width, 0, 1), y: clamp((e.clientY - r.top) / r.height, 0, 1) };
+  };
+
+  function end(commit: boolean) {
+    const d = drag.current;
+    if (!d) return;
+    drag.current = null;
+    onDragChange(false);
+    if (commit && d.last.w >= MIN_CROP && d.last.h >= MIN_CROP) {
+      if (JSON.stringify(d.last) !== JSON.stringify(d.orig)) onCommit(d.last);
+    } else onCancel();
+  }
+
+  return (
+    <div
+      ref={box}
+      className="relative cursor-crosshair touch-none select-none overflow-hidden rounded-xl"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const mode = ((e.target as HTMLElement).dataset.mode as Mode | undefined) ?? "draw";
+        const start = point(e);
+        const first = mode === "draw" ? { ...start, w: 0, h: 0 } : crop;
+        drag.current = { mode, start, orig: crop, last: first };
+        onDragChange(true);
+        onChange(first);
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        d.last = dragCrop(d.mode, d.orig, d.start, point(e));
+        onChange(d.last);
+      }}
+      onPointerUp={() => end(true)}
+      onPointerCancel={() => end(false)}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} className="pointer-events-none block w-full" draggable={false} />
+      <div
+        data-mode="move"
+        className="absolute cursor-move border-2 border-gold shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]"
+        style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }}
+      >
+        {/* Thirds guide, to line the eyes up */}
+        <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3">
+          {Array.from({ length: 9 }, (_, i) => (
+            <div key={i} className="border-[0.5px] border-gold/25" />
+          ))}
+        </div>
+        {crop.w > 0 &&
+          HANDLES.map((hd) => (
+            <span
+              key={hd.mode}
+              data-mode={hd.mode}
+              className={`absolute h-3 w-3 rounded-sm border border-pine bg-gold ${hd.cls}`}
+              style={{ cursor: hd.cursor }}
+            />
+          ))}
+      </div>
+    </div>
   );
 }

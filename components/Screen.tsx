@@ -272,8 +272,8 @@ function teamRows(data: ScreenState): BoardRow[] {
     rank: t.rank,
     name: t.name,
     sub: `${t.members} ${t.members === 1 ? "player" : "players"}`,
-    points: Math.round(t.avgPoints),
-    unit: "avg",
+    points: Math.round(t.score),
+    unit: "pts",
     prevRank: t.prevRank,
   }));
 }
@@ -322,7 +322,7 @@ function Boards({ data }: { data: ScreenState }) {
         <h2 className="font-display text-4xl font-bold">{view === "team" ? "Team performance" : "Leaderboard"}</h2>
         {data.teamBoard.length > 0 && <Tabs view={view} onPick={pick} />}
       </div>
-      {view === "team" && <p className="-mt-1 mb-2 text-lg opacity-60">Average points per team member</p>}
+      {view === "team" && <p className="-mt-1 mb-2 text-lg opacity-60">Each round: team points ÷ members who answered</p>}
       <BoardList key={view} rows={rows} all={rows} limit={TOP} />
     </div>
   );
@@ -387,7 +387,7 @@ function Final({ data }: { data: ScreenState }) {
     <div className="flex flex-1 flex-col items-center gap-5">
       <Title />
       {hasTeams && <Tabs view={view} onPick={pick} />}
-      {view === "team" && <p className="-mt-2 text-xl opacity-70">Teams ranked on average points per member</p>}
+      {view === "team" && <p className="-mt-2 text-xl opacity-70">Each round: team points ÷ members who answered</p>}
       {tie && <p className="text-3xl text-crimson">Tie for 1st place! Sudden death coming up…</p>}
       <div key={view} className="flex items-end gap-6">
         {podium.map((row, i) =>

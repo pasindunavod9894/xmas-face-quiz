@@ -1,7 +1,7 @@
 // Server-side game logic: reading state, scoring rounds, building what each screen sees.
 import { db } from "./supabase";
 import { letterCount, revealedHints, typedToText, type Pattern } from "./name";
-import { buildLeaderboard, buildTeamBoard, evaluate, tiedForFirst, type LeaderRow, type Result } from "./scoring";
+import { buildLeaderboard, buildTeamBoard, evaluate, tiedForFirst, type LeaderRow, type Result, type TeamRow } from "./scoring";
 import type { AdminState, Crop, Phase, PlayerState, RoundInfo, ScreenState } from "./types";
 
 /** Answers are accepted for this long after the timer hits zero (network lag). */
@@ -216,11 +216,15 @@ export async function ensureScored(session: SessionRow, round: RoundRow, force =
   return { ...round, scored_at: scoredAt };
 }
 
-/** Leaderboard over all scored, non-sudden-death rounds (optionally leaving one round out). */
-export async function loadLeaderboard(
-  session: SessionRow,
-  opts: { excludeRoundId?: string; rounds?: RoundRow[]; players?: PlayerRow[]; teams?: TeamDbRow[] } = {},
-): Promise<LeaderRow[]> {
+type BoardOpts = { excludeRoundId?: string; rounds?: RoundRow[]; players?: PlayerRow[]; teams?: TeamDbRow[] };
+
+/** Individual leaderboard over all scored, non-sudden-death rounds (optionally leaving one round out). */
+export async function loadLeaderboard(session: SessionRow, opts: BoardOpts = {}): Promise<LeaderRow[]> {
+  return (await loadBoards(session, opts)).board;
+}
+
+/** Individual and team leaderboards over the same rounds (sudden death never counts for teams). */
+export async function loadBoards(session: SessionRow, opts: BoardOpts = {}): Promise<{ board: LeaderRow[]; teamBoard: TeamRow[] }> {
   const now = Date.now();
   const rounds = await Promise.all(
     (opts.rounds ?? (await getRounds(session.id))).map((r) =>
@@ -240,7 +244,7 @@ export async function loadLeaderboard(
       .sort((a, b) => t(a.submitted_at) - t(b.submitted_at));
     winner = sAnswers[0]?.player_id ?? null;
   }
-  return buildLeaderboard(
+  const board = buildLeaderboard(
     players.map((p) => {
       const team = (p.team_id && teamById.get(p.team_id)) || null;
       return { id: p.id, name: p.display_name, teamId: team ? p.team_id : null, team };
@@ -254,6 +258,11 @@ export async function loadLeaderboard(
     session.round_seconds * 1000,
     winner,
   );
+  const teamBoard = buildTeamBoard(
+    board,
+    answers.map((a) => ({ playerId: a.player_id, roundId: a.round_id, result: a.result, points: a.points })),
+  );
+  return { board, teamBoard };
 }
 
 function roundInfo(round: RoundRow, rounds: RoundRow[], totalFaces: number, now: number): RoundInfo {
@@ -321,9 +330,8 @@ export async function playerState(code: string, token: string): Promise<PlayerSt
     : { letters: [], submitted: false };
 
   if (phase === "results" || phase === "final") {
-    const board = await loadLeaderboard(session, { rounds, players, teams });
+    const { board, teamBoard } = await loadBoards(session, { rounds, players, teams });
     const row = board.find((r) => r.playerId === meRow.id);
-    const teamBoard = buildTeamBoard(board);
     base.results = {
       answer: round.answer_text,
       result: mine?.result ?? (phase === "results" ? "blank" : null),
@@ -420,15 +428,15 @@ export async function screenState(code?: string | null): Promise<ScreenState> {
   }
 
   if (phase === "results" || phase === "final") {
-    const board = await loadLeaderboard(session, { rounds, players, teams });
+    const { board, teamBoard } = await loadBoards(session, { rounds, players, teams });
     const prev =
       phase === "results" && round && !round.sudden_death
-        ? await loadLeaderboard(session, { rounds, players, teams, excludeRoundId: round.id })
+        ? await loadBoards(session, { rounds, players, teams, excludeRoundId: round.id })
         : null;
-    const prevRank = new Map(prev?.map((r) => [r.playerId, r.rank]) ?? []);
+    const prevRank = new Map(prev?.board.map((r) => [r.playerId, r.rank]) ?? []);
     state.leaderboard = board.map((r) => ({ ...r, prevRank: prevRank.get(r.playerId) ?? null }));
-    const prevTeamRank = new Map(prev ? buildTeamBoard(prev).map((t) => [t.teamId, t.rank]) : []);
-    state.teamBoard = buildTeamBoard(board).map((t) => ({ ...t, prevRank: prevTeamRank.get(t.teamId) ?? null }));
+    const prevTeamRank = new Map(prev?.teamBoard.map((t) => [t.teamId, t.rank]) ?? []);
+    state.teamBoard = teamBoard.map((t) => ({ ...t, prevRank: prevTeamRank.get(t.teamId) ?? null }));
   }
   return state;
 }
@@ -475,7 +483,7 @@ export async function adminState(): Promise<AdminState> {
   const teamOf = teamNames(players, teams);
   const used = new Set(rounds.map((r) => r.face_id).filter(Boolean) as string[]);
   const next = faces.find((f) => !used.has(f.id)) ?? null;
-  const board = await loadLeaderboard(session, { rounds, players, teams });
+  const { board, teamBoard } = await loadBoards(session, { rounds, players, teams });
   const names = new Map(players.map((p) => [p.id, p.display_name]));
 
   base.phase = phase;
@@ -496,7 +504,7 @@ export async function adminState(): Promise<AdminState> {
     hasDevice: !!p.device_token,
   }));
   base.leaderboard = board;
-  base.teamBoard = buildTeamBoard(board);
+  base.teamBoard = teamBoard;
   base.teamCount = teams.length;
   base.tiedForFirst = tiedForFirst(board).map((r) => ({ id: r.playerId, name: r.name }));
   if (round) {

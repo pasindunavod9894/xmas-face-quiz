@@ -326,19 +326,23 @@ test("teams: join with a team QR code, team leaderboard uses averages", async ()
   assert.deepEqual(lobby.json.teams, ["Elves", "Kitchen", "Front Desk"]);
   assert.deepEqual(lobby.json.players.map((p: { team: string }) => p.team), ["Kitchen", "Kitchen", "Front Desk"]);
 
-  // One round: Gus and Ivy answer at the same moment, Hal does not answer
+  // Jo joins Front Desk but never answers: left out of Front Desk's average
+  tokens.Jo = (await call(R.join, "/api/join", { team: desk, name: "Jo" })).json.token;
+
+  // One round: Gus and Ivy answer at the same moment, Hal answers wrong (counts, 0 points), Jo sits it out
   await host("start-round");
   const rid = (await state("Gus")).json.round.id;
   tick(3000 + 1000);
   await answer("Gus", rid, letters("Leonardo DiCaprio"), true);
   await answer("Ivy", rid, letters("Leonardo DiCaprio"), true);
+  await answer("Hal", rid, letters("ZZZZZZZZ ZZZZZZZZ"), true);
   tick(32000);
   const scr = (await call(R.screen, "/api/screen")).json;
   assert.equal(scr.leaderboard[0].team !== null, true);
-  const teamBoard = scr.teamBoard.map((t: { name: string; members: number; avgPoints: number; rank: number }) => [t.name, t.members, t.avgPoints, t.rank]);
-  // Kitchen has 970 points over 2 members = 485; Front Desk has 970 over 1 member
+  const teamBoard = scr.teamBoard.map((t: { name: string; members: number; score: number; rank: number }) => [t.name, t.members, t.score, t.rank]);
+  // Kitchen: (970 + 0) ÷ 2 who answered = 485. Front Desk: 970 ÷ 1 who answered (Jo did not) = 970.
   assert.deepEqual(teamBoard, [
-    ["Front Desk", 1, 970, 1],
+    ["Front Desk", 2, 970, 1],
     ["Kitchen", 2, 485, 2],
   ]);
   // A team with players in the game cannot be deleted (players must always have a team)

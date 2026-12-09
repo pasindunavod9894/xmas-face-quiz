@@ -1,8 +1,12 @@
 "use client";
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import type { Crop } from "@/lib/types";
 
-/** Shows only the eyes area of a photo (or the full photo). The crop is in fractions of the image. */
+/**
+ * Shows only the eyes area of a photo (or the full photo). The crop is in fractions of the image.
+ * Drawn as an SVG with a viewBox on the crop, so it always keeps the photo's real proportions:
+ * if the space given is a different shape, the eyes are centred, never stretched.
+ */
 export function EyesImage({
   url,
   crop,
@@ -18,24 +22,33 @@ export function EyesImage({
   full?: boolean;
   className?: string;
 }) {
+  const clipId = useId();
   if (!url) return <div className={`rounded-2xl bg-black/40 ${className}`} />;
   if (full) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={url} alt="" className={`rounded-2xl object-contain ${className}`} />;
   }
   const c = crop.w > 0 && crop.h > 0 ? crop : { x: 0, y: 0, w: 1, h: 1 };
-  const posX = c.w < 1 ? (c.x / (1 - c.w)) * 100 : 0;
-  const posY = c.h < 1 ? (c.y / (1 - c.h)) * 100 : 0;
+  const x = c.x * imgW;
+  const y = c.y * imgH;
+  const w = c.w * imgW;
+  const h = c.h * imgH;
+  const radius = Math.min(w, h) * 0.08;
   return (
-    <div
-      className={`rounded-2xl bg-no-repeat shadow-[0_0_60px_rgba(0,0,0,0.6)] ${className}`}
-      style={{
-        aspectRatio: `${c.w * imgW} / ${c.h * imgH}`,
-        backgroundImage: `url("${url}")`,
-        backgroundSize: `${100 / c.w}% ${100 / c.h}%`,
-        backgroundPosition: `${posX}% ${posY}%`,
-      }}
-    />
+    <svg
+      viewBox={`${x} ${y} ${w} ${h}`}
+      preserveAspectRatio="xMidYMid meet"
+      className={`block drop-shadow-[0_0_40px_rgba(0,0,0,0.6)] ${className}`}
+      role="img"
+      aria-label="Eyes"
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={x} y={y} width={w} height={h} rx={radius} />
+        </clipPath>
+      </defs>
+      <image href={url} x={0} y={0} width={imgW} height={imgH} clipPath={`url(#${clipId})`} />
+    </svg>
   );
 }
 

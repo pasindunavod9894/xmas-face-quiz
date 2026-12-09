@@ -7,7 +7,7 @@ their team's code and enter their name.
 Each round shows a famous person's **eyes** on the big screen. Players have **30 seconds** to type the name
 into letter boxes on their phone. In the **last 15 seconds** hint letters drop in (at 15, 10 and 5 s).
 Faster correct answers score more, and the leaderboard updates after every round, with an **Individual** tab
-(name – team) and a **Team** tab (average points per member, so small teams can beat big ones).
+(name – team) and a **Team** tab (each round: team points ÷ members who answered, so team size doesn't matter).
 
 Built with **Next.js 16** and **Supabase** (database + live updates + photo storage), deployed on **Vercel**.
 Designed for about **50 players** on Supabase's free plan. The full plan is in [`PLAN.md`](PLAN.md).
@@ -96,8 +96,10 @@ On the results list, **Accept** marks a disputed answer as correct and recalcula
 - **Hints:** 40% of the letters (rounded down, at least 1, at least 2 always hidden), first letter of each word first.
   An answer made only of hint letters counts as no answer.
 - **Submit is final.** Whatever is typed when time runs out is submitted automatically.
-- **Team ranking:** total team points ÷ team members (removed players don't count), then more correct answers per
-  member, otherwise shared. Every member counts, including those who joined late or didn't answer.
+- **Team ranking, round by round:** each round, a team scores its points ÷ the members who **answered that round**
+  (typed at least one letter, right or wrong). Members who sit a round out don't count in that round, so team size,
+  late arrivals and early leavers don't matter. The team score is the sum over all rounds (sudden death excluded).
+  Ties: more correct answers per answering member, summed the same way; otherwise shared.
 - **Big screen:** shows the top 10. It switches between the Individual and Team tabs every 12 s; click a tab to stay on it.
   The host page shows everyone.
 - **Ranking:** points → more correct answers → less total time on correct answers → fastest single correct answer →

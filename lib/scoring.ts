@@ -118,36 +118,57 @@ export type TeamRow = {
   name: string;
   members: number;
   totalPoints: number;
-  avgPoints: number; // total points ÷ members (teams have different sizes)
-  avgCorrect: number; // correct answers per member
+  /** Sum over rounds of (team points that round ÷ members who answered that round). */
+  score: number;
+  /** Sum over rounds of (correct answers ÷ members who answered): the tie-break. */
+  correct: number;
   rank: number; // shared ranks: 1, 2, 2, 4 …
 };
 
+/** One answer for the team board. Only answers with something typed (not blank) count. */
+export type TeamAnswer = { playerId: string; roundId: string; result: Result | null; points: number };
+
 /**
- * Team ranking from the individual leaderboard. Teams are ranked on the average points per member,
- * so a big team does not win just by being big. Ties: more correct answers per member, then shared.
- * Players without a team are left out.
+ * Team ranking, round by round: each round the team scores its points ÷ the members who answered that round
+ * (typed at least one letter, right or wrong). Members who sat a round out are not counted in that round, so
+ * team size, late arrivals and early leavers don't matter. The team score is the sum over rounds.
+ * Ties: more correct answers per answering member (summed the same way), otherwise shared.
+ * Only players on the board with a team count (so removed players and team-less players are left out).
  */
-export function buildTeamBoard(board: LeaderRow[]): TeamRow[] {
+export function buildTeamBoard(board: LeaderRow[], answers: TeamAnswer[]): TeamRow[] {
   const teams = new Map<string, TeamRow>();
+  const teamOf = new Map<string, string>();
   for (const r of board) {
     if (!r.teamId) continue;
+    teamOf.set(r.playerId, r.teamId);
     const t =
       teams.get(r.teamId) ??
-      { teamId: r.teamId, name: r.team ?? "Team", members: 0, totalPoints: 0, avgPoints: 0, avgCorrect: 0, rank: 0 };
+      { teamId: r.teamId, name: r.team ?? "Team", members: 0, totalPoints: 0, score: 0, correct: 0, rank: 0 };
     t.members += 1;
     t.totalPoints += r.points;
-    t.avgCorrect += r.correct; // summed here, divided below
     teams.set(r.teamId, t);
   }
-  const list = [...teams.values()];
-  for (const t of list) {
-    t.avgPoints = t.totalPoints / t.members;
-    t.avgCorrect = t.avgCorrect / t.members;
+  // Per round and team: points, members who answered, correct answers.
+  const perRound = new Map<string, { teamId: string; points: number; answered: number; correct: number }>();
+  for (const a of answers) {
+    const teamId = teamOf.get(a.playerId);
+    if (!teamId || !a.result || a.result === "blank") continue;
+    const key = `${a.roundId}|${teamId}`;
+    const g = perRound.get(key) ?? { teamId, points: 0, answered: 0, correct: 0 };
+    g.points += a.points;
+    g.answered += 1;
+    if (a.result === "correct" || a.result === "close") g.correct += 1;
+    perRound.set(key, g);
   }
+  for (const g of perRound.values()) {
+    const t = teams.get(g.teamId)!;
+    t.score += g.points / g.answered;
+    t.correct += g.correct / g.answered;
+  }
+  const list = [...teams.values()];
   // Compare on rounded values so floating-point noise never breaks a real tie.
   const r2 = (n: number) => Math.round(n * 100);
-  const cmp = (a: TeamRow, b: TeamRow) => r2(b.avgPoints) - r2(a.avgPoints) || r2(b.avgCorrect) - r2(a.avgCorrect);
+  const cmp = (a: TeamRow, b: TeamRow) => r2(b.score) - r2(a.score) || r2(b.correct) - r2(a.correct);
   list.sort((a, b) => cmp(a, b) || a.name.localeCompare(b.name));
   list.forEach((t, i) => {
     t.rank = i > 0 && cmp(list[i - 1], t) === 0 ? list[i - 1].rank : i + 1;

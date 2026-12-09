@@ -10,7 +10,7 @@ import {
   typedToText,
 } from "../lib/name";
 import { initTyping, overlayHints, resolveCursor, typingReducer } from "../lib/typing";
-import { buildLeaderboard, buildTeamBoard, evaluate, ordinal, speedPoints, tiedForFirst, type ScoredAnswer } from "../lib/scoring";
+import { buildLeaderboard, buildTeamBoard, evaluate, ordinal, speedPoints, tiedForFirst, type TeamAnswer } from "../lib/scoring";
 
 test("pattern: words, punctuation and accents", () => {
   const a = buildPattern("Leonardo DiCaprio");
@@ -172,43 +172,47 @@ test("players with no correct answers share their rank", () => {
   assert.deepEqual(b2.map((r) => [r.playerId, r.rank]), [["C", 1], ["A", 2], ["B", 2]]);
 });
 
-test("team board: average points per member, so team size does not matter", () => {
+test("team board: round by round, points ÷ members who answered that round", () => {
   const players = [
     { id: "A", name: "Ann", teamId: "big", team: "Big" },
     { id: "B", name: "Ben", teamId: "big", team: "Big" },
     { id: "C", name: "Cat", teamId: "big", team: "Big" },
     { id: "D", name: "Dan", teamId: "small", team: "Small" },
-    { id: "E", name: "Eve", teamId: "tie", team: "Tie" },
     { id: "F", name: "Fay" }, // no team: not on the team board
   ];
-  const c = (playerId: string, points: number) => ({ playerId, msLeft: 10000, result: "correct" as const, points });
-  // Big: 900 total / 3 = 300 avg. Small: 500 / 1 = 500 avg. Tie: 300 avg but fewer correct per member than Big.
-  // Eve's 300 points come from a "wrong" answer here only to give her 0 correct answers.
-  const answers: ScoredAnswer[] = [c("A", 400), c("B", 300), c("C", 200), c("D", 500), { playerId: "E", msLeft: 0, result: "wrong", points: 300 }, c("F", 999)];
-  const board = buildLeaderboard(players, answers, 30000);
+  const a = (playerId: string, roundId: string, points: number, result: TeamAnswer["result"] = "correct") => ({ playerId, roundId, result, points });
+  const answers: TeamAnswer[] = [
+    // Round 1: Ann 600, Ben wrong (counts, 0), Cat sat it out → Big (600 + 0) ÷ 2 = 300. Dan 500 → Small 500.
+    a("A", "r1", 600),
+    a("B", "r1", 0, "wrong"),
+    a("D", "r1", 500),
+    // Round 2: Cat 900, Ann typed nothing (blank: ignored), Ben no answer → Big 900 ÷ 1 = 900. Dan sat it out → Small 0.
+    a("C", "r2", 900),
+    a("A", "r2", 0, "blank"),
+    a("F", "r2", 999),
+  ];
+  const board = buildLeaderboard(players, answers.map((x) => ({ ...x, msLeft: 10000 })), 30000);
   assert.equal(board.find((r) => r.playerId === "A")?.team, "Big");
-  const teams = buildTeamBoard(board);
+  const teams = buildTeamBoard(board, answers);
   assert.deepEqual(
-    teams.map((t) => [t.name, t.members, t.totalPoints, t.avgPoints, t.rank]),
+    teams.map((t) => [t.name, t.members, t.totalPoints, t.score, t.rank]),
     [
-      ["Small", 1, 500, 500, 1],
-      ["Big", 3, 900, 300, 2],
-      ["Tie", 1, 300, 300, 3],
+      ["Big", 3, 1500, 1200, 1],
+      ["Small", 1, 500, 500, 2],
     ],
   );
-  // Equal averages and equal correct-per-member share a rank
-  const shared = buildTeamBoard(
-    buildLeaderboard(
-      [
-        { id: "X", name: "X", teamId: "t1", team: "T1" },
-        { id: "Y", name: "Y", teamId: "t2", team: "T2" },
-        { id: "Z", name: "Z", teamId: "t2", team: "T2" },
-      ],
-      [c("X", 400), c("Y", 500), c("Z", 300)],
-      30000,
-    ),
-  );
-  assert.deepEqual(shared.map((t) => t.rank), [1, 1]);
+  // Correct share per round is the tie-break: Big = 1/2 + 1/1
+  assert.equal(teams[0].correct, 1.5);
+
+  // Equal scores and equal correct shares share a rank
+  const tied = [
+    { id: "X", name: "X", teamId: "t1", team: "T1" },
+    { id: "Y", name: "Y", teamId: "t2", team: "T2" },
+    { id: "Z", name: "Z", teamId: "t2", team: "T2" },
+  ];
+  const tAnswers = [a("X", "r1", 400), a("Y", "r1", 500), a("Z", "r1", 300)];
+  const shared = buildTeamBoard(buildLeaderboard(tied, tAnswers.map((x) => ({ ...x, msLeft: 0 })), 30000), tAnswers);
+  assert.deepEqual(shared.map((t) => [t.score, t.rank]), [[400, 1], [400, 1]]);
 });
 
 test("helpers", () => {
