@@ -132,6 +132,32 @@ export async function getRounds(sessionId: string): Promise<RoundRow[]> {
   ) as RoundRow[];
 }
 
+/**
+ * Faces and teams hardly change during a game, but every phone check needs them. These copies are kept for
+ * STATIC_CACHE_MS so phones don't ask the database each time. Host pages and host actions always read fresh
+ * data, and host changes clear the copies (other server instances catch up within STATIC_CACHE_MS).
+ */
+const STATIC_CACHE_MS = 10_000;
+let facesCache: { at: number; rows: Promise<FaceRow[]> } | null = null;
+let teamsCache: { at: number; rows: Promise<TeamDbRow[]> } | null = null;
+
+function cached<T>(slot: { at: number; rows: Promise<T> } | null, load: () => Promise<T>, set: (v: { at: number; rows: Promise<T> } | null) => void) {
+  const now = Date.now();
+  if (slot && now - slot.at < STATIC_CACHE_MS && now >= slot.at) return slot.rows;
+  const rows = load();
+  const entry = { at: now, rows };
+  set(entry);
+  rows.catch(() => set(null));
+  return rows;
+}
+
+export const getFacesCached = () => cached(facesCache, getFaces, (v) => (facesCache = v));
+export const getTeamsCached = () => cached(teamsCache, getTeams, (v) => (teamsCache = v));
+export function clearStaticCache() {
+  facesCache = null;
+  teamsCache = null;
+}
+
 export async function getTeams(): Promise<TeamDbRow[]> {
   return must(await db().from("teams").select("*").order("created_at", { ascending: true })) as TeamDbRow[];
 }
@@ -236,10 +262,14 @@ async function scoreRound(session: SessionRow, round: RoundRow, force: boolean):
   const answers = await getAnswers([round.id]);
   if (answers.length > 0) {
     // One write for the whole round (not one per answer).
-    const rows = answers.map((a) => {
-      const { result, points, msLeft } = scoreAnswer(session, round, a);
-      return { id: a.id, round_id: a.round_id, player_id: a.player_id, result, points, ms_left: msLeft };
-    });
+    // Sorted by id: if two server instances score the same round at once, they lock the rows in the same
+    // order and one simply waits for the other (in random order they can deadlock).
+    const rows = answers
+      .map((a) => {
+        const { result, points, msLeft } = scoreAnswer(session, round, a);
+        return { id: a.id, round_id: a.round_id, player_id: a.player_id, result, points, ms_left: msLeft };
+      })
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     must(await db().from("answers").upsert(rows, { onConflict: "id" }));
   }
   const scoredAt = new Date(Date.now()).toISOString();
@@ -378,7 +408,7 @@ export async function playerState(code: string, token: string): Promise<PlayerSt
           .then((r) => (must(r) as PlayerRow | null) ?? null)
       : Promise.resolve(null),
     getRound(session.current_round_id),
-    getTeams(),
+    getTeamsCached(),
   ]);
   let round = firstRound;
   const phase = derivePhase(session, round, now);
@@ -397,10 +427,12 @@ export async function playerState(code: string, token: string): Promise<PlayerSt
   if (!meRow || meRow.kicked || !round || phase === "lobby") return base;
 
   const roundId = round.id;
+  // The player list is only needed for sudden death names and the leaderboards: skip it while typing.
+  const needPlayers = round.sudden_death || phase === "results" || phase === "final";
   const [rounds, faces, players, mine] = await Promise.all([
     getRounds(session.id),
-    getFaces(),
-    getPlayers(session.id),
+    getFacesCached(),
+    needPlayers ? getPlayers(session.id) : Promise.resolve([] as PlayerRow[]),
     db()
       .from("answers")
       .select("*")
@@ -461,8 +493,8 @@ export async function screenState(code?: string | null): Promise<ScreenState> {
     getRound(session.current_round_id),
     getPlayers(session.id),
     getRounds(session.id),
-    getFaces(),
-    getTeams(),
+    getFacesCached(),
+    getTeamsCached(),
   ]);
   let round = firstRound;
   const phase = derivePhase(session, round, now);

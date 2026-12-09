@@ -3,7 +3,7 @@
 // POST   json { name }     → add a team
 // PATCH  json { id, name } → rename a team (its QR code stays the same)
 // DELETE ?id=…             → delete a team (refused while it has players in the current game)
-import { cleanName, getPlayers, getSession, getTeams, nameKey, randomCode } from "@/lib/game";
+import { clearStaticCache, cleanName, getPlayers, getSession, getTeams, nameKey, randomCode } from "@/lib/game";
 import { fail, handle, json, requireHost } from "@/lib/http";
 import { db } from "@/lib/supabase";
 
@@ -33,7 +33,10 @@ export const POST = handle(async (req: Request) => {
   if (problem) return fail(problem);
   for (let i = 0; i < 20; i++) {
     const { error } = await db().from("teams").insert({ name, name_key: nameKey(name), code: randomCode(6) });
-    if (!error) return json({ ok: true });
+    if (!error) {
+      clearStaticCache();
+      return json({ ok: true });
+    }
     if (error.code !== "23505") throw new Error(error.message);
     const { data: same } = await db().from("teams").select("id").eq("name_key", nameKey(name)).maybeSingle();
     if (same) return fail(`There is already a team called "${name}"`);
@@ -51,6 +54,7 @@ export const PATCH = handle(async (req: Request) => {
   if (problem) return fail(problem);
   const { error } = await db().from("teams").update({ name, name_key: nameKey(name) }).eq("id", String(body.id ?? ""));
   if (error) return fail(error.code === "23505" ? `There is already a team called "${name}"` : error.message);
+  clearStaticCache();
   return json({ ok: true });
 });
 
@@ -69,5 +73,6 @@ export const DELETE = handle(async (req: Request) => {
   }
   await db().from("players").update({ team_id: null }).eq("team_id", id); // kicked players and old games
   await db().from("teams").delete().eq("id", id);
+  clearStaticCache();
   return json({ ok: true });
 });

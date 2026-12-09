@@ -3,7 +3,7 @@
 // PATCH  json { id, answer?, eyes_crop?, show_full_photo? } or { order: [ids] }
 // DELETE ?id=…
 import { randomUUID } from "node:crypto";
-import type { FaceRow } from "@/lib/game";
+import { clearStaticCache, type FaceRow } from "@/lib/game";
 import { fail, handle, json, requireHost } from "@/lib/http";
 import { buildPattern } from "@/lib/name";
 import { db } from "@/lib/supabase";
@@ -39,6 +39,7 @@ export const POST = handle(async (req: Request) => {
     sort_order: ((last?.[0]?.sort_order as number | undefined) ?? -1) + 1,
   });
   if (error) throw new Error(error.message);
+  clearStaticCache();
   return json({ ok: true });
 });
 
@@ -51,6 +52,7 @@ export const PATCH = handle(async (req: Request) => {
     await Promise.all(
       (body.order as string[]).map((id, i) => db().from("faces").update({ sort_order: i }).eq("id", id)),
     );
+    clearStaticCache();
     return json({ ok: true });
   }
 
@@ -74,6 +76,7 @@ export const PATCH = handle(async (req: Request) => {
   if (typeof body.show_full_photo === "boolean") patch.show_full_photo = body.show_full_photo;
   const { error } = await db().from("faces").update(patch).eq("id", body.id);
   if (error) throw new Error(error.message);
+  clearStaticCache();
   return json({ ok: true });
 });
 
@@ -85,5 +88,6 @@ export const DELETE = handle(async (req: Request) => {
   if (!face) return fail("Face not found", 404);
   await db().storage.from("faces").remove([face.image_path]);
   await db().from("faces").delete().eq("id", face.id);
+  clearStaticCache();
   return json({ ok: true });
 });
