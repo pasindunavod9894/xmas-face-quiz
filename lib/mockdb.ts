@@ -59,14 +59,15 @@ export function createMockDb() {
         }
       } else if (op === "upsert") {
         const cols = (upsertOpts.onConflict ?? "id").split(",");
-        const p = payload as Row;
-        const existing = rows.find((r) => cols.every((c) => r[c] === p[c]));
-        if (existing) {
-          if (!upsertOpts.ignoreDuplicates) Object.assign(existing, clone(p));
-        } else {
-          const row: Row = { id: randomUUID(), created_at: new Date().toISOString(), ...DEFAULTS[table](), ...clone(p) };
-          rows.push(row);
-          out.push(row);
+        for (const p of Array.isArray(payload) ? payload : [payload!]) {
+          const existing = rows.find((r) => cols.every((c) => r[c] === p[c]));
+          if (existing) {
+            if (!upsertOpts.ignoreDuplicates) Object.assign(existing, clone(p));
+          } else {
+            const row: Row = { id: randomUUID(), created_at: new Date().toISOString(), ...DEFAULTS[table](), ...clone(p) };
+            rows.push(row);
+            out.push(row);
+          }
         }
       } else if (op === "update") {
         for (const r of match()) {
@@ -110,7 +111,7 @@ export function createMockDb() {
         payload = p;
         return b;
       },
-      upsert(p: Row, o: { onConflict?: string; ignoreDuplicates?: boolean } = {}) {
+      upsert(p: Row | Row[], o: { onConflict?: string; ignoreDuplicates?: boolean } = {}) {
         op = "upsert";
         payload = p;
         upsertOpts = o;

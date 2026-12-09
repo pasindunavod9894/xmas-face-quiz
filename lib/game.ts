@@ -209,19 +209,43 @@ export function scoreAnswer(session: SessionRow, round: RoundRow, a: AnswerRow) 
   return { result, points, msLeft };
 }
 
-/** Score a finished round once (safe to call repeatedly / concurrently: results are deterministic). */
+/**
+ * Rounds this server instance has scored (or is scoring). When a round ends, every phone asks at about the same
+ * moment: they all wait for one scoring run here instead of each scoring the round again.
+ */
+const scoring = new Map<string, Promise<RoundRow>>();
+
+/**
+ * Score a finished round once. Safe to call repeatedly and from several server instances at once: results are
+ * deterministic, so a rare duplicate run writes the same values. `force` rescores (after a settings change).
+ */
 export async function ensureScored(session: SessionRow, round: RoundRow, force = false): Promise<RoundRow> {
   if (round.scored_at && !force) return round;
   if (Date.now() < t(round.ends_at) + GRACE_MS) return round;
+  if (!force) {
+    const running = scoring.get(round.id);
+    if (running) return running;
+  }
+  const run = scoreRound(session, round, force);
+  scoring.set(round.id, run);
+  run.catch(() => scoring.delete(round.id));
+  return run;
+}
+
+async function scoreRound(session: SessionRow, round: RoundRow, force: boolean): Promise<RoundRow> {
   const answers = await getAnswers([round.id]);
-  await Promise.all(
-    answers.map((a) => {
+  if (answers.length > 0) {
+    // One write for the whole round (not one per answer).
+    const rows = answers.map((a) => {
       const { result, points, msLeft } = scoreAnswer(session, round, a);
-      return db().from("answers").update({ result, points, ms_left: msLeft }).eq("id", a.id);
-    }),
-  );
+      return { id: a.id, round_id: a.round_id, player_id: a.player_id, result, points, ms_left: msLeft };
+    });
+    must(await db().from("answers").upsert(rows, { onConflict: "id" }));
+  }
   const scoredAt = new Date(Date.now()).toISOString();
-  await db().from("rounds").update({ scored_at: scoredAt }).eq("id", round.id);
+  let q = db().from("rounds").update({ scored_at: scoredAt }).eq("id", round.id);
+  if (!force) q = q.is("scored_at", null); // another instance may have finished first: keep its time
+  must(await q);
   return { ...round, scored_at: scoredAt };
 }
 
@@ -342,15 +366,23 @@ export async function playerState(code: string, token: string): Promise<PlayerSt
   if (!session) {
     return { serverNow: now, phase: "lobby", session: null, me: null, round: null, myAnswer: null, results: null, error: "no-game" };
   }
-  const meRow = token
-    ? ((must(
-        await db().from("players").select("*").eq("session_id", session.id).eq("device_token", token).maybeSingle(),
-      ) as PlayerRow | null) ?? null)
-    : null;
-  let round = await getRound(session.current_round_id);
+  // Independent lookups run side by side: each database call is a network round trip.
+  const [meRow, firstRound, teams] = await Promise.all([
+    token
+      ? db()
+          .from("players")
+          .select("*")
+          .eq("session_id", session.id)
+          .eq("device_token", token)
+          .maybeSingle()
+          .then((r) => (must(r) as PlayerRow | null) ?? null)
+      : Promise.resolve(null),
+    getRound(session.current_round_id),
+    getTeams(),
+  ]);
+  let round = firstRound;
   const phase = derivePhase(session, round, now);
   if (round && phase === "results") round = await ensureScored(session, round);
-  const teams = meRow ? await getTeams() : [];
   const myTeam = (meRow?.team_id && teams.find((t) => t.id === meRow.team_id)?.name) || null;
 
   const base: PlayerState = {
@@ -364,7 +396,19 @@ export async function playerState(code: string, token: string): Promise<PlayerSt
   };
   if (!meRow || meRow.kicked || !round || phase === "lobby") return base;
 
-  const [rounds, faces, players] = await Promise.all([getRounds(session.id), getFaces(), getPlayers(session.id)]);
+  const roundId = round.id;
+  const [rounds, faces, players, mine] = await Promise.all([
+    getRounds(session.id),
+    getFaces(),
+    getPlayers(session.id),
+    db()
+      .from("answers")
+      .select("*")
+      .eq("round_id", roundId)
+      .eq("player_id", meRow.id)
+      .maybeSingle()
+      .then((r) => must(r) as AnswerRow | null),
+  ]);
   const info = roundInfo(round, rounds, faces.length, now);
   const eligible = round.eligible ?? [];
   base.round = {
@@ -372,9 +416,6 @@ export async function playerState(code: string, token: string): Promise<PlayerSt
     canAnswer: !round.sudden_death || eligible.includes(meRow.id),
     eligibleNames: players.filter((p) => eligible.includes(p.id)).map((p) => p.display_name),
   };
-  const mine = must(
-    await db().from("answers").select("*").eq("round_id", round.id).eq("player_id", meRow.id).maybeSingle(),
-  ) as AnswerRow | null;
   base.myAnswer = mine
     ? { letters: (mine.final ?? mine.draft ?? []) as string[], submitted: mine.final !== null }
     : { letters: [], submitted: false };
@@ -416,15 +457,16 @@ export async function screenState(code?: string | null): Promise<ScreenState> {
       error: "no-game",
     };
   }
-  let round = await getRound(session.current_round_id);
-  const phase = derivePhase(session, round, now);
-  if (round && phase === "results") round = await ensureScored(session, round);
-  const [players, rounds, faces, teams] = await Promise.all([
+  const [firstRound, players, rounds, faces, teams] = await Promise.all([
+    getRound(session.current_round_id),
     getPlayers(session.id),
     getRounds(session.id),
     getFaces(),
     getTeams(),
   ]);
+  let round = firstRound;
+  const phase = derivePhase(session, round, now);
+  if (round && phase === "results") round = await ensureScored(session, round);
   const active = players.filter((p) => !p.kicked);
   const teamOf = teamNames(players, teams);
 

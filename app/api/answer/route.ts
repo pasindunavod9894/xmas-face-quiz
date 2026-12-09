@@ -12,20 +12,18 @@ export const POST = handle(async (req: Request) => {
   if (!session) return fail("No game found", 404);
 
   const token = typeof body.token === "string" ? body.token : "";
-  const { data: player } = await db()
-    .from("players")
-    .select("*")
-    .eq("session_id", session.id)
-    .eq("device_token", token)
-    .maybeSingle<PlayerRow>();
-  if (!token || !player) return fail("Please join the game again", 401);
+  if (!token) return fail("Please join the game again", 401);
+  // Independent lookups run side by side: each database call is a network round trip.
+  const [{ data: player }, round] = await Promise.all([
+    db().from("players").select("*").eq("session_id", session.id).eq("device_token", token).maybeSingle<PlayerRow>(),
+    getRound(session.current_round_id),
+  ]);
+  if (!player) return fail("Please join the game again", 401);
   if (player.kicked) return fail("Removed by the host", 403);
 
-  if (session.phase !== "question" || session.current_round_id !== body.roundId) {
+  if (session.phase !== "question" || session.current_round_id !== body.roundId || !round) {
     return fail("This round is not open", 409);
   }
-  const round = await getRound(session.current_round_id);
-  if (!round) return fail("This round is not open", 409);
   if (round.sudden_death && !(round.eligible ?? []).includes(player.id)) {
     return fail("Only the tied players answer in sudden death", 403);
   }
@@ -36,12 +34,6 @@ export const POST = handle(async (req: Request) => {
 
   const letters = sanitizeTyped(body.letters, letterCount(round.pattern));
   const isFinal = body.final === true;
-
-  // Make sure a row exists, then update it only while it is not locked in.
-  await db()
-    .from("answers")
-    .upsert({ round_id: round.id, player_id: player.id }, { onConflict: "round_id,player_id", ignoreDuplicates: true });
-
   const patch = isFinal
     ? {
         final: letters,
@@ -52,13 +44,24 @@ export const POST = handle(async (req: Request) => {
       }
     : { draft: letters, updated_at: new Date(now).toISOString() };
 
-  const { data, error } = await db()
-    .from("answers")
-    .update(patch)
-    .eq("round_id", round.id)
-    .eq("player_id", player.id)
-    .is("final", null)
-    .select("id");
-  if (error) throw new Error(error.message);
-  return json({ ok: true, locked: isFinal || (data ?? []).length === 0 });
+  // Update the answer while it is not locked in. Only the very first save of a round creates the row.
+  const update = async () => {
+    const { data, error } = await db()
+      .from("answers")
+      .update(patch)
+      .eq("round_id", round.id)
+      .eq("player_id", player.id)
+      .is("final", null)
+      .select("id");
+    if (error) throw new Error(error.message);
+    return (data ?? []).length > 0;
+  };
+  let saved = await update();
+  if (!saved) {
+    const { error } = await db().from("answers").insert({ round_id: round.id, player_id: player.id, ...patch });
+    if (!error) saved = true;
+    else if (error.code === "23505") saved = await update(); // already there: locked in, or created a moment ago
+    else throw new Error(error.message);
+  }
+  return json({ ok: true, locked: isFinal || !saved });
 });

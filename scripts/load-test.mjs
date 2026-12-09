@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Load test: 50 fake players join (spread over your teams; make at least one in /qr-generator), poll like real phones, type and submit answers.
+// Load test: fake players (50 by default) join (spread over your teams; make at least one in /qr-generator), poll like real phones, type and submit answers.
 //
 //   node scripts/load-test.mjs --url https://your-app.vercel.app --password YOUR_HOST_PASSWORD
 //
@@ -25,6 +25,7 @@ if (!PASSWORD) {
 }
 
 const timings = [];
+const byPath = new Map(); // "/api/state" → [ms, …]
 let errors = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -37,7 +38,10 @@ async function req(path, body, host = false) {
       body: body ? JSON.stringify(body) : undefined,
     });
     const json = await res.json().catch(() => ({}));
-    timings.push(performance.now() - t0);
+    const ms = performance.now() - t0;
+    timings.push(ms);
+    const key = path.split("?")[0];
+    byPath.set(key, [...(byPath.get(key) ?? []), ms]);
     if (res.status >= 500) errors++;
     return { status: res.status, json };
   } catch (e) {
@@ -86,8 +90,8 @@ async function bot(i, code, stop) {
   }
 }
 
-function pct(p) {
-  const s = [...timings].sort((a, b) => a - b);
+function pct(p, list = timings) {
+  const s = [...list].sort((a, b) => a - b);
   return s.length ? Math.round(s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))]) : 0;
 }
 
@@ -119,4 +123,7 @@ await Promise.all(bots);
 
 console.log("\nRequests:", timings.length, " server errors:", errors);
 console.log(`Response time p50=${pct(50)} ms  p95=${pct(95)} ms  max=${pct(100)} ms`);
-console.log(errors === 0 && pct(95) < 1500 ? "PASS: ready for 50 players" : "CHECK: slow responses or errors above");
+for (const [path, list] of [...byPath].sort()) {
+  console.log(`  ${path.padEnd(22)} ${String(list.length).padStart(5)} requests  p50=${pct(50, list)} ms  p95=${pct(95, list)} ms  max=${pct(100, list)} ms`);
+}
+console.log(errors === 0 && pct(95) < 1500 ? `PASS: ready for ${PLAYERS} players` : "CHECK: slow responses or errors above");

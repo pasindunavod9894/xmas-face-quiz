@@ -390,3 +390,36 @@ test("leaderboard cache: phones share one calculation, Accept and new players sh
     mock.client.from = from;
   }
 });
+
+test("scoring: phones arriving together when a round ends trigger one scoring write", async () => {
+  const teamCode = (await call(R.teams.GET, "/api/admin/teams", undefined, true)).json.teams[0].code;
+  code = (await host("new-game")).json.code;
+  const names = ["P1", "P2", "P3", "P4", "P5"];
+  for (const name of names) tokens[name] = (await call(R.join, "/api/join", { team: teamCode, name })).json.token;
+  await host("start-round");
+  const rid = (await state("P1")).json.round.id;
+  tick(3000 + 2000);
+  for (const name of names) await answer(name, rid, letters("Leonardo DiCaprio"), true);
+
+  const from = mock.client.from;
+  let scoringWrites = 0;
+  mock.client.from = (t: string) => {
+    const q = from(t);
+    if (t === "answers") {
+      const upsert = q.upsert;
+      q.upsert = (...args: Parameters<typeof upsert>) => {
+        scoringWrites++;
+        return upsert(...args);
+      };
+    }
+    return q;
+  };
+  try {
+    tick(30000); // time is up and the grace period is over
+    const replies = await Promise.all([...names.map((n) => state(n)), call(R.screen, "/api/screen"), ...names.map((n) => state(n))]);
+    assert.equal(scoringWrites, 1, `scored ${scoringWrites} times`);
+    for (const r of replies.slice(0, names.length)) assert.equal(r.json.results.result, "correct");
+  } finally {
+    mock.client.from = from;
+  }
+});
