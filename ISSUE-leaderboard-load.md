@@ -1,8 +1,23 @@
 # Issue: the leaderboard downloads too much data from Supabase
 
-**Status:** open, not fixed yet
-**Priority:** fix before the party
+**Status:** fixed on 2026-12-09 (steps 1 and 2 below). Still to do: the load test against the live site.
 **Found:** 2026-12-08, while checking whether the app copes with 50–100 players
+
+## What was done
+
+- **Step 1:** the leaderboards read answers through `getScoreAnswers()` in [lib/game.ts](lib/game.ts), which
+  selects only `round_id, player_id, result, points, ms_left, submitted_at`. The typed letters are no longer
+  downloaded for the leaderboard.
+- **Step 2:** `loadBoards()` keeps each result for 2 s (`BOARD_CACHE_MS`), and requests that arrive while it is
+  being worked out share it too. The cache key covers the rounds and when they were scored, the players (id,
+  name, team), the teams and the round length. A newly scored round, a join, a removal or a rename therefore makes
+  a fresh board straight away. Accept and the settings change call `clearBoardCache()`. Other Vercel instances
+  catch up within 2 s.
+- A test in `tests/game.flow.test.ts` checks that a second wave of phone checks doesn't read the leaderboard
+  answers again, and that Accept and a new player show up at once.
+- Step 3 (totals added up in the database) was not done: it isn't needed after steps 1 and 2.
+
+The rest of this file is the original write-up.
 
 ## In short
 

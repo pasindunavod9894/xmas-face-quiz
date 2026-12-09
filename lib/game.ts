@@ -167,6 +167,15 @@ export async function getAnswers(roundIds: string[]): Promise<AnswerRow[]> {
   return must(await db().from("answers").select("*").in("round_id", roundIds)) as AnswerRow[];
 }
 
+/** Just the columns the leaderboards need (no typed letters): a fraction of the data of getAnswers. */
+type ScoreAnswer = Pick<AnswerRow, "round_id" | "player_id" | "result" | "points" | "ms_left" | "submitted_at">;
+async function getScoreAnswers(roundIds: string[]): Promise<ScoreAnswer[]> {
+  if (roundIds.length === 0) return [];
+  return must(
+    await db().from("answers").select("round_id, player_id, result, points, ms_left, submitted_at").in("round_id", roundIds),
+  ) as ScoreAnswer[];
+}
+
 export function derivePhase(session: SessionRow | null, round: RoundRow | null, now: number): Phase {
   if (!session) return "lobby";
   if (session.phase === "final") return "final";
@@ -223,8 +232,24 @@ export async function loadLeaderboard(session: SessionRow, opts: BoardOpts = {})
   return (await loadBoards(session, opts)).board;
 }
 
+type Boards = { board: LeaderRow[]; teamBoard: TeamRow[] };
+
+/**
+ * Leaderboards are kept for BOARD_CACHE_MS, so the many phones asking during results share one calculation
+ * instead of each downloading every answer. The key holds everything a board depends on (rounds and when they
+ * were scored, players, teams, round length), so a newly scored round, a join, a removal or a rename makes a
+ * fresh board straight away. Only Accept changes scores without changing the key: it clears this cache, and
+ * other server instances catch up within BOARD_CACHE_MS.
+ */
+const BOARD_CACHE_MS = 2000;
+const boardCache = new Map<string, { at: number; boards: Promise<Boards> }>();
+
+export function clearBoardCache() {
+  boardCache.clear();
+}
+
 /** Individual and team leaderboards over the same rounds (sudden death never counts for teams). */
-export async function loadBoards(session: SessionRow, opts: BoardOpts = {}): Promise<{ board: LeaderRow[]; teamBoard: TeamRow[] }> {
+export async function loadBoards(session: SessionRow, opts: BoardOpts = {}): Promise<Boards> {
   const now = Date.now();
   const rounds = await Promise.all(
     (opts.rounds ?? (await getRounds(session.id))).map((r) =>
@@ -233,13 +258,38 @@ export async function loadBoards(session: SessionRow, opts: BoardOpts = {}): Pro
   );
   const players = (opts.players ?? (await getPlayers(session.id))).filter((p) => !p.kicked);
   const teams = opts.teams ?? (await getTeams());
+  const key = JSON.stringify([
+    session.id,
+    session.round_seconds,
+    opts.excludeRoundId ?? null,
+    rounds.map((r) => [r.id, r.scored_at, r.sudden_death]),
+    players.map((p) => [p.id, p.display_name, p.team_id]),
+    teams.map((t) => [t.id, t.name]),
+  ]);
+  for (const [k, v] of boardCache) if (now - v.at >= BOARD_CACHE_MS || now < v.at) boardCache.delete(k);
+  const hit = boardCache.get(key);
+  if (hit) return hit.boards;
+  // Store the promise, so requests arriving while it is being worked out share it too.
+  const boards = computeBoards(session, opts, rounds, players, teams);
+  boardCache.set(key, { at: now, boards });
+  boards.catch(() => boardCache.delete(key));
+  return boards;
+}
+
+async function computeBoards(
+  session: SessionRow,
+  opts: BoardOpts,
+  rounds: RoundRow[],
+  players: PlayerRow[],
+  teams: TeamDbRow[],
+): Promise<Boards> {
   const teamById = new Map(teams.map((t) => [t.id, t.name]));
   const counted = rounds.filter((r) => !r.sudden_death && r.id !== opts.excludeRoundId);
-  const answers = await getAnswers(counted.map((r) => r.id));
+  const answers = await getScoreAnswers(counted.map((r) => r.id));
   const sudden = rounds.filter((r) => r.sudden_death && r.scored_at).at(-1);
   let winner: string | null = null;
   if (sudden) {
-    const sAnswers = (await getAnswers([sudden.id]))
+    const sAnswers = (await getScoreAnswers([sudden.id]))
       .filter((a) => a.result === "correct" && a.submitted_at && (sudden.eligible ?? []).includes(a.player_id))
       .sort((a, b) => t(a.submitted_at) - t(b.submitted_at));
     winner = sAnswers[0]?.player_id ?? null;

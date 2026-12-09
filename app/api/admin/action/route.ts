@@ -1,6 +1,7 @@
 // POST /api/admin/action { action, ... } — every host button. Needs the x-host-password header.
 import {
   READY_MS,
+  clearBoardCache,
   randomCode,
   cleanName,
   derivePhase,
@@ -186,6 +187,7 @@ export const POST = handle(async (req: Request) => {
       if (!a) return fail("Answer not found");
       await db().from("answers").update({ accepted: !a.accepted }).eq("id", body.answerId);
       await rescore(String(body.answerId));
+      clearBoardCache();
       return json({ ok: true });
     }
 
@@ -198,6 +200,7 @@ export const POST = handle(async (req: Request) => {
         const updated = { ...session, ...patch } as SessionRow;
         for (const r of await getRounds(session.id)) if (r.scored_at) await ensureScored(updated, r, true);
       }
+      clearBoardCache();
       return json({ ok: true });
     }
 

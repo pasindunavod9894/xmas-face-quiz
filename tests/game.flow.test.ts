@@ -354,3 +354,39 @@ test("teams: join with a team QR code, team leaderboard uses averages", async ()
   assert.equal(gus.teamRank, 2);
   assert.equal(gus.teamCount, 2);
 });
+
+test("leaderboard cache: phones share one calculation, Accept and new players show at once", async () => {
+  // Count how often the answers table is read.
+  const from = mock.client.from;
+  let answerReads = 0;
+  mock.client.from = (t: string) => {
+    if (t === "answers") answerReads++;
+    return from(t);
+  };
+  try {
+    tick(5000); // let any earlier cached board expire
+    answerReads = 0;
+    for (const name of ["Gus", "Hal", "Ivy", "Jo"]) await state(name);
+    const firstWave = answerReads;
+    answerReads = 0;
+    for (const name of ["Gus", "Hal", "Ivy", "Jo"]) await state(name);
+    // Each phone still reads its own answer (1 read each); the leaderboard itself is not read again.
+    assert.equal(answerReads, 4, `second wave read answers ${answerReads} times (first wave: ${firstWave})`);
+
+    // Accept shows on the leaderboard straight away (the cache is cleared)
+    const ov = (await call(R.overview, "/api/admin/overview", undefined, true)).json;
+    const hal = ov.answers.find((a: { playerName: string }) => a.playerName === "Hal");
+    assert.equal((await state("Hal")).json.results.totalPoints, 0);
+    await host("accept", { answerId: hal.id });
+    assert.ok((await state("Hal")).json.results.totalPoints > 0, "accepted answer counts at once");
+    await host("accept", { answerId: hal.id });
+    assert.equal((await state("Hal")).json.results.totalPoints, 0);
+
+    // A new player shows on the board at once (players are part of the cache key)
+    tokens.Kim = (await call(R.join, "/api/join", { team: (await call(R.teams.GET, "/api/admin/teams", undefined, true)).json.teams[0].code, name: "Kim" })).json.token;
+    const scr = (await call(R.screen, "/api/screen")).json;
+    assert.ok(scr.leaderboard.some((r: { name: string }) => r.name === "Kim"));
+  } finally {
+    mock.client.from = from;
+  }
+});
