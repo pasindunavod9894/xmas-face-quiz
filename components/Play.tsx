@@ -252,7 +252,7 @@ function Typing({ data, code, token, now }: { data: PlayerState; code: string; t
   return (
     <main className="relative flex min-h-[100dvh] flex-col px-4 pb-4 pt-3" onClick={() => open && inputRef.current?.focus()}>
       <div className="flex items-center justify-between text-sm">
-        <span className="opacity-80">{r.suddenDeath ? "Sudden death" : `Round ${r.number} of ${r.totalFaces}`}</span>
+        <span className="opacity-80">{r.suddenDeath ? "Sudden death" : `Round ${r.number}`}</span>
         <span className={`font-display text-3xl font-extrabold ${secs <= 10 ? "text-crimson" : "text-gold"}`}>{secs}s</span>
       </div>
       <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-ivory/15">

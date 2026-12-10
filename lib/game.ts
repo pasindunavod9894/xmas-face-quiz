@@ -369,12 +369,11 @@ async function computeBoards(
   return { board, teamBoard };
 }
 
-function roundInfo(round: RoundRow, rounds: RoundRow[], totalFaces: number, now: number): RoundInfo {
+function roundInfo(round: RoundRow, rounds: RoundRow[], now: number): RoundInfo {
   const normalRounds = rounds.filter((r) => !r.sudden_death);
   return {
     id: round.id,
     number: round.sudden_death ? 0 : normalRounds.findIndex((r) => r.id === round.id) + 1,
-    totalFaces,
     pattern: round.pattern,
     letterCount: letterCount(round.pattern),
     startedAt: t(round.started_at),
@@ -429,9 +428,8 @@ export async function playerState(code: string, token: string): Promise<PlayerSt
   const roundId = round.id;
   // The player list is only needed for sudden death names and the leaderboards: skip it while typing.
   const needPlayers = round.sudden_death || phase === "results" || phase === "final";
-  const [rounds, faces, players, mine] = await Promise.all([
+  const [rounds, players, mine] = await Promise.all([
     getRounds(session.id),
-    getFacesCached(),
     needPlayers ? getPlayers(session.id) : Promise.resolve([] as PlayerRow[]),
     db()
       .from("answers")
@@ -441,7 +439,7 @@ export async function playerState(code: string, token: string): Promise<PlayerSt
       .maybeSingle()
       .then((r) => must(r) as AnswerRow | null),
   ]);
-  const info = roundInfo(round, rounds, faces.length, now);
+  const info = roundInfo(round, rounds, now);
   const eligible = round.eligible ?? [];
   base.round = {
     ...info,
@@ -519,7 +517,7 @@ export async function screenState(code?: string | null): Promise<ScreenState> {
     const answers = await getAnswers([round.id]);
     const eligible = round.eligible ?? [];
     state.round = {
-      ...roundInfo(round, rounds, faces.length, now),
+      ...roundInfo(round, rounds, now),
       imageUrl: face?.image_url ?? null,
       imgW: face?.img_w ?? 1000,
       imgH: face?.img_h ?? 1000,

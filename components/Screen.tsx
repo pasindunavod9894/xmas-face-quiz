@@ -155,9 +155,7 @@ function RoundLabel({ data }: { data: ScreenState }) {
   return r.suddenDeath ? (
     <span className="text-crimson">Sudden death: {r.eligibleNames.join(" vs ")}</span>
   ) : (
-    <span>
-      Round {r.number} <span className="opacity-60">of {r.totalFaces}</span>
-    </span>
+    <span>Round {r.number}</span>
   );
 }
 

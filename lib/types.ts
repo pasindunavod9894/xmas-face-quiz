@@ -17,7 +17,7 @@ export type Phase = "lobby" | "ready" | "typing" | "closing" | "results" | "fina
 export type RoundInfo = {
   id: string;
   number: number; // 1-based round number (sudden death rounds show "Sudden death")
-  totalFaces: number;
+  // The total number of rounds is never sent to phones or the big screen: the host can end the game at any round.
   pattern: Pattern;
   letterCount: number;
   startedAt: number;
