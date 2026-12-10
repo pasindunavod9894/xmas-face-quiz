@@ -5,7 +5,8 @@ Run by the **Cater Care Team**.
 Everyone plays on their own phone, in teams. Each team has its own QR code (made in `/qr-generator`): members scan
 their team's code and enter their name.
 Each round shows a famous person's **eyes** on the big screen. Players have **30 seconds** to type the name
-into letter boxes on their phone. In the **last 15 seconds** hint letters drop in (at 15, 10 and 5 s).
+into letter boxes on their phone (30 s by default; the host can set 10 to 120 s). Hint letters drop in twice: when **45%** and
+**70%** of the time has gone (at 13.5 s and 21 s in a 30 s round, 27 s and 42 s in a 60 s round).
 Faster correct answers score more, and the leaderboard updates after every round, with an **Individual** tab
 (name – team) and a **Team** tab (each round: team points ÷ members who answered, so team size doesn't matter).
 
@@ -93,7 +94,8 @@ On the results list, **Accept** marks a disputed answer as correct and recalcula
   28 s left = 940 · 16 s = 580 · 8 s = 340 · auto-submitted at 0 s = 100 · fully wrong = 1 (a point for trying) · nothing typed = 0.
 - **Partly right:** points × (letters typed right ÷ letters to type). Hint letters the player could see when they locked in don't count. Switch off in `/admin`.
 - **Matching:** case and accents ignored (BEYONCE = Beyoncé); hyphens, apostrophes and dots are pre-filled.
-- **Hints:** 40% of the letters (rounded down, at least 1, at least 2 always hidden), first letter of each word first.
+- **Hints:** 40% of the letters (rounded down, at least 1, at least 2 always hidden), in two waves at 45% and 70% of
+  the round: first the first letter of each word, then the rest.
   An answer made only of hint letters counts as no answer.
 - **Submit is final.** Whatever is typed when time runs out is submitted automatically.
 - **Team ranking, round by round:** each round, a team scores its points ÷ the members who **answered that round**

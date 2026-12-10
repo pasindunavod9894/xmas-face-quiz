@@ -4,7 +4,9 @@ import { test } from "node:test";
 import {
   buildPattern,
   hintBudget,
+  hintTimes,
   planHints,
+  readHintPlan,
   revealedHints,
   sanitizeTyped,
   typedToText,
@@ -33,31 +35,39 @@ test("hint budget: 40%, min 1, at least 2 hidden", () => {
   assert.equal(hintBudget(4), 1);
 });
 
-test("hint plan: Leonardo DiCaprio = 2 + 2 + 2, first letters first", () => {
+test("hint plan: Leonardo DiCaprio = 2 + 4, first letters first", () => {
   const { pattern } = buildPattern("Leonardo DiCaprio");
   const plan = planHints(pattern, () => 0.5);
+  assert.equal(plan.length, 2);
   assert.deepEqual(plan[0], [0, 8]);
-  assert.equal(plan[1].length, 2);
-  assert.equal(plan[2].length, 2);
-  const all = plan.flat();
-  assert.equal(new Set(all).size, 6);
+  assert.equal(plan[1].length, 4);
+  assert.equal(new Set(plan.flat()).size, 6);
 });
 
 test("hint plan: more words than budget", () => {
   const { pattern } = buildPattern("A B C D E"); // 5 letters, budget 2
   const plan = planHints(pattern);
   assert.deepEqual(plan[0], [0, 1]);
-  assert.equal(plan[1].length + plan[2].length, 0);
+  assert.equal(plan[1].length, 0);
 });
 
-test("hints reveal by server time", () => {
+test("hints appear at 45% and 70% of the round, whatever its length", () => {
   const { pattern, letters } = buildPattern("Leonardo DiCaprio");
-  const plan = planHints(pattern, () => 0.1);
-  const end = 100_000;
-  assert.equal(Object.keys(revealedHints(plan, letters, end, end - 16000)).length, 0);
-  assert.deepEqual(revealedHints(plan, letters, end, end - 15000), { 0: "L", 8: "D" });
-  assert.equal(Object.keys(revealedHints(plan, letters, end, end - 9000)).length, 4);
-  assert.equal(Object.keys(revealedHints(plan, letters, end, end)).length, 6);
+  const waves = planHints(pattern, () => 0.1);
+  const start = 100_000;
+  assert.deepEqual(hintTimes(start, start + 30_000), [start + 13_500, start + 21_000]);
+  assert.deepEqual(hintTimes(start, start + 45_000), [start + 20_250, start + 31_500]);
+  const plan = { waves, at: hintTimes(start, start + 60_000) }; // 60 s: at 27 s and 42 s
+  assert.equal(Object.keys(revealedHints(plan, letters, start + 26_999)).length, 0);
+  assert.deepEqual(revealedHints(plan, letters, start + 27_000), { 0: "L", 8: "D" });
+  assert.equal(Object.keys(revealedHints(plan, letters, start + 41_999)).length, 2);
+  assert.equal(Object.keys(revealedHints(plan, letters, start + 42_000)).length, 6);
+  assert.equal(Object.keys(revealedHints(plan, letters, start + 60_000)).length, 6);
+});
+
+test("older rounds (waves only) keep their 15 / 10 / 5 s hints", () => {
+  const plan = readHintPlan([[0], [1], [2]], 50_000);
+  assert.deepEqual(plan.at, [35_000, 40_000, 45_000]);
 });
 
 test("sanitize typed input", () => {

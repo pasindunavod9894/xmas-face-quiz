@@ -140,13 +140,14 @@ test("full game: join, rounds, hints, scoring, ties, sudden death", async () => 
   // Cat drafts a one-letter typo and never presses Submit
   assert.equal((await answer("Cat", r1, letters("Leonardo DiCaprii"), false)).status, 200);
 
-  tick(13000); // 15 s left: first hint wave
+  tick(13000); // 15 s gone: the first hint wave came at 13.5 s (45% of 30 s)
   s = await state("Cat");
   assert.deepEqual(s.json.round.hints, { 0: "L", 8: "D" });
+  assert.deepEqual(s.json.round.hintAt.map((at: number) => at - s.json.round.startedAt), [13500, 21000]);
   assert.equal(s.json.myAnswer.submitted, false);
-  tick(5000);
-  assert.equal(Object.keys((await state("Cat")).json.round.hints).length, 4);
-  tick(5000);
+  tick(5000); // 20 s gone: the second wave (21 s, 70%) is not out yet
+  assert.equal(Object.keys((await state("Cat")).json.round.hints).length, 2);
+  tick(5000); // 25 s gone: all hints out
   const allHints = (await state("Cat")).json.round.hints as Record<string, string>;
   assert.equal(Object.keys(allHints).length, 6);
 

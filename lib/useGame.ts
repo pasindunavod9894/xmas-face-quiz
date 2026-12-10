@@ -7,7 +7,7 @@ import { browserDb } from "./supabase-browser";
 type Syncable = {
   serverNow: number;
   session: { id: string } | null;
-  round?: { id: string; startedAt: number; endsAt: number } | null;
+  round?: { id: string; startedAt: number; endsAt: number; hintAt?: number[] } | null;
 };
 
 const GRACE_MS = 2000;
@@ -86,15 +86,17 @@ export function useGame<T extends Syncable>(url: string | null, opts: { pollMs: 
   const roundId = data?.round?.id;
   const startedAt = data?.round?.startedAt;
   const endsAt = data?.round?.endsAt;
+  const hintKey = (data?.round?.hintAt ?? []).join(",");
   useEffect(() => {
     if (!roundId || !startedAt || !endsAt) return;
-    const moments = [startedAt, endsAt - 15000, endsAt - 10000, endsAt - 5000, endsAt + GRACE_MS + 300];
+    const hintAt = hintKey ? hintKey.split(",").map(Number) : [];
+    const moments = [startedAt, ...hintAt, endsAt + GRACE_MS + 300];
     const timers = moments
       .map((m) => m - now() + 60 + Math.random() * (opts.jitterMs ?? 0))
       .filter((delay) => delay > 0)
       .map((delay) => setTimeout(refresh, delay));
     return () => timers.forEach(clearTimeout);
-  }, [roundId, startedAt, endsAt, now, refresh, opts.jitterMs]);
+  }, [roundId, startedAt, endsAt, hintKey, now, refresh, opts.jitterMs]);
 
   return { data, error, refresh, now };
 }

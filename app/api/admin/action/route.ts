@@ -19,7 +19,7 @@ import {
   type SessionRow,
 } from "@/lib/game";
 import { fail, handle, json, requireHost } from "@/lib/http";
-import { buildPattern, planHints } from "@/lib/name";
+import { buildPattern, hintTimes, planHints } from "@/lib/name";
 import { tiedForFirst } from "@/lib/scoring";
 import { db } from "@/lib/supabase";
 
@@ -57,7 +57,7 @@ async function createRound(session: SessionRow, faceId: string, answer: string, 
       answer_text: answer,
       pattern,
       letters,
-      hint_plan: planHints(pattern),
+      hint_plan: { waves: planHints(pattern), at: hintTimes(startedAt, endsAt) },
       started_at: new Date(startedAt).toISOString(),
       ends_at: new Date(endsAt).toISOString(),
       sudden_death: sudden,

@@ -76,7 +76,7 @@ export default function Play({ code }: { code: string }) {
       );
     case "ready":
       return (
-        <Centered>
+        <Centered me={data.me}>
           <p className="text-xl opacity-80">{r?.suddenDeath ? "Sudden death!" : `Round ${r?.number}`}</p>
           <p key={Math.ceil(((r?.startedAt ?? t) - t) / 1000)} className="pop-in font-display text-8xl font-extrabold gold-text">
             {Math.max(1, Math.ceil(((r?.startedAt ?? t) - t) / 1000))}
@@ -88,13 +88,13 @@ export default function Play({ code }: { code: string }) {
     case "closing":
       if (!r)
         return (
-          <Centered>
+          <Centered me={data.me}>
             <Loader label="Loading round" />
           </Centered>
         );
       if (!r.canAnswer)
         return (
-          <Centered>
+          <Centered me={data.me}>
             <p className="font-display text-3xl font-bold text-crimson">Sudden death</p>
             <p className="mt-3">{r.eligibleNames.join(" vs ")} are battling for 1st place. Watch the big screen!</p>
           </Centered>
@@ -104,7 +104,7 @@ export default function Play({ code }: { code: string }) {
       return <ResultsView data={data} />;
     case "final":
       return (
-        <Centered>
+        <Centered me={data.me}>
           <p className="font-display text-4xl font-extrabold gold-text">Game over!</p>
           {data.results?.rank ? (
             <>
@@ -128,10 +128,24 @@ export default function Play({ code }: { code: string }) {
   }
 }
 
-function Centered({ children }: { children: React.ReactNode }) {
+type Me = { name: string; team: string | null } | null | undefined;
+
+/** Small tag with the player's name and team, so everyone can see whose phone this is. */
+function NameTag({ me, className = "" }: { me: Me; className?: string }) {
+  if (!me) return null;
+  return (
+    <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full bg-black/35 px-3 py-1 text-sm ${className}`}>
+      <span className="truncate font-bold">{me.name}</span>
+      {me.team && <span className="truncate opacity-70">· {me.team}</span>}
+    </span>
+  );
+}
+
+function Centered({ children, me }: { children: React.ReactNode; me?: Me }) {
   return (
     <main className="relative flex min-h-[100dvh] flex-col items-center justify-center px-6 text-center">
       <Snow count={20} />
+      {me && <NameTag me={me} className="absolute left-1/2 top-4 z-10 -translate-x-1/2" />}
       <div className="relative z-10">{children}</div>
     </main>
   );
@@ -252,7 +266,10 @@ function Typing({ data, code, token, now }: { data: PlayerState; code: string; t
   return (
     <main className="relative flex min-h-[100dvh] flex-col px-4 pb-4 pt-3" onClick={() => open && inputRef.current?.focus()}>
       <div className="flex items-center justify-between text-sm">
-        <span className="opacity-80">{r.suddenDeath ? "Sudden death" : `Round ${r.number}`}</span>
+        <span className="flex min-w-0 flex-col items-start gap-1">
+          <span className="opacity-80">{r.suddenDeath ? "Sudden death" : `Round ${r.number}`}</span>
+          <NameTag me={data.me} className="text-xs" />
+        </span>
         <span className={`font-display text-3xl font-extrabold ${secs <= 10 ? "text-crimson" : "text-gold"}`}>{secs}s</span>
       </div>
       <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-ivory/15">
@@ -268,7 +285,7 @@ function Typing({ data, code, token, now }: { data: PlayerState; code: string; t
             ? "Locked in! Waiting for the timer…"
             : msLeft <= 0
               ? "Time's up!"
-              : msLeft <= 15000
+              : Object.keys(r.hints).length > 0
                 ? "Hints are dropping in…"
                 : "Who is it? Type the name"}
         </p>
@@ -316,7 +333,7 @@ function ResultsView({ data }: { data: PlayerState }) {
   const res = data.results;
   if (!res)
     return (
-      <Centered>
+      <Centered me={data.me}>
         <Loader label="Checking answers" />
       </Centered>
     );
@@ -327,7 +344,7 @@ function ResultsView({ data }: { data: PlayerState }) {
     blank: { text: "No answer", cls: "bg-ivory/10 text-ivory" },
   }[res.result ?? "blank"];
   return (
-    <Centered>
+    <Centered me={data.me}>
       <p className={`pop-in inline-block rounded-2xl px-5 py-3 font-display text-3xl font-extrabold ${badge.cls}`}>{badge.text}</p>
       <p className="mt-6 opacity-70">It was</p>
       <p className="font-display text-4xl font-extrabold gold-text">{res.answer}</p>

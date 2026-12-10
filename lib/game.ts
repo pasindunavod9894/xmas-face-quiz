@@ -1,6 +1,6 @@
 // Server-side game logic: reading state, scoring rounds, building what each screen sees.
 import { db } from "./supabase";
-import { letterCount, revealedHints, typedToText, type Pattern } from "./name";
+import { letterCount, readHintPlan, revealedHints, typedToText, type HintPlan, type Pattern } from "./name";
 import { buildLeaderboard, buildTeamBoard, evaluate, tiedForFirst, type LeaderRow, type Result, type TeamRow } from "./scoring";
 import type { AdminState, Crop, Phase, PlayerState, RoundInfo, ScreenState } from "./types";
 
@@ -30,7 +30,7 @@ export type RoundRow = {
   answer_text: string;
   pattern: Pattern;
   letters: string[];
-  hint_plan: number[][];
+  hint_plan: HintPlan | number[][]; // read it with readHintPlan (older rounds stored only the waves)
   started_at: string;
   ends_at: string;
   sudden_death: boolean;
@@ -222,7 +222,7 @@ export function scoreAnswer(session: SessionRow, round: RoundRow, a: AnswerRow) 
   const submitted = a.final !== null;
   const msLeft = submitted ? (a.ms_left ?? 0) : 0;
   const endsAt = t(round.ends_at);
-  const seen = revealedHints(round.hint_plan, round.letters, endsAt, endsAt - msLeft);
+  const seen = revealedHints(readHintPlan(round.hint_plan, endsAt), round.letters, endsAt - msLeft);
   const { result, points } = evaluate({
     typed: (a.final ?? a.draft ?? []) as string[],
     letters: round.letters,
@@ -370,6 +370,7 @@ async function computeBoards(
 }
 
 function roundInfo(round: RoundRow, rounds: RoundRow[], now: number): RoundInfo {
+  const hintPlan = readHintPlan(round.hint_plan, t(round.ends_at));
   const normalRounds = rounds.filter((r) => !r.sudden_death);
   return {
     id: round.id,
@@ -378,7 +379,8 @@ function roundInfo(round: RoundRow, rounds: RoundRow[], now: number): RoundInfo 
     letterCount: letterCount(round.pattern),
     startedAt: t(round.started_at),
     endsAt: t(round.ends_at),
-    hints: revealedHints(round.hint_plan, round.letters, t(round.ends_at), now),
+    hints: revealedHints(hintPlan, round.letters, now),
+    hintAt: hintPlan.at,
     suddenDeath: round.sudden_death,
   };
 }

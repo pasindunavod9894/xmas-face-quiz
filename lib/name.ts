@@ -60,12 +60,15 @@ export function hintBudget(n: number): number {
   return Math.min(Math.max(1, Math.floor(n * 0.4)), n - 2);
 }
 
-/** When each hint wave appears, in ms before the round ends. */
-export const HINT_OFFSETS_MS = [15000, 10000, 5000] as const;
+/** Hint waves appear when this share of the round has gone: 45% and 70% (so they scale with 30, 45 or 60 s rounds). */
+export const HINT_AT = [0.45, 0.7] as const;
+
+/** Letter indexes of each hint wave, and when each wave appears (server time, ms). Stored with the round. */
+export type HintPlan = { waves: number[][]; at: number[] };
 
 /**
- * Plan the three hint waves (letter indexes).
- * Wave 1: first letter of each word (within budget). Wave 2: half the rest. Wave 3: the remainder.
+ * Plan the two hint waves (letter indexes).
+ * Wave 1: first letter of each word (within budget). Wave 2: the rest of the budget, at random.
  */
 export function planHints(pattern: Pattern, rand: () => number = Math.random): number[][] {
   const n = letterCount(pattern);
@@ -77,22 +80,29 @@ export function planHints(pattern: Pattern, rand: () => number = Math.random): n
     const j = Math.floor(rand() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
-  const w2 = Math.ceil(rest / 2);
-  const wave2 = pool.slice(0, w2);
-  const wave3 = pool.slice(w2, rest);
-  return [wave1, wave2, wave3].map((w) => [...w].sort((a, b) => a - b));
+  const wave2 = pool.slice(0, rest);
+  return [wave1, wave2].map((w) => [...w].sort((a, b) => a - b));
+}
+
+/** When each hint wave appears for a round running from `startedAtMs` to `endsAtMs`. */
+export function hintTimes(startedAtMs: number, endsAtMs: number): number[] {
+  return HINT_AT.map((f) => Math.round(startedAtMs + f * (endsAtMs - startedAtMs)));
+}
+
+/** A stored hint plan. Rounds made by older versions stored only the waves, shown 15, 10 and 5 s before the end. */
+export function readHintPlan(stored: unknown, endsAtMs: number): HintPlan {
+  if (Array.isArray(stored)) {
+    const waves = stored as number[][];
+    return { waves, at: waves.map((_, w) => endsAtMs - [15000, 10000, 5000][w]) };
+  }
+  return stored as HintPlan;
 }
 
 /** Hint letters already visible at `now` (server time). Returns { letterIndex: letter }. */
-export function revealedHints(
-  plan: number[][],
-  letters: string[],
-  endsAtMs: number,
-  nowMs: number,
-): Record<number, string> {
+export function revealedHints(plan: HintPlan, letters: string[], nowMs: number): Record<number, string> {
   const out: Record<number, string> = {};
-  plan.forEach((wave, w) => {
-    if (nowMs >= endsAtMs - HINT_OFFSETS_MS[w]) {
+  plan.waves.forEach((wave, w) => {
+    if (nowMs >= plan.at[w]) {
       for (const idx of wave) out[idx] = letters[idx];
     }
   });

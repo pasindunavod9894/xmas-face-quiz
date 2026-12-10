@@ -23,6 +23,7 @@ export type RoundInfo = {
   startedAt: number;
   endsAt: number;
   hints: Record<number, string>;
+  hintAt: number[]; // when each hint wave appears (server time, ms)
   suddenDeath: boolean;
 };
 

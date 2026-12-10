@@ -208,7 +208,7 @@ function Question({ data, msLeft }: { data: ScreenState; msLeft: number }) {
       <p className="h-8 text-2xl opacity-80">
         {data.phase === "closing"
           ? "Time's up! Checking answers…"
-          : msLeft <= 15000
+          : Object.keys(r.hints).length > 0
             ? "Hints are dropping in…"
             : "Type the name on your phone"}
       </p>
