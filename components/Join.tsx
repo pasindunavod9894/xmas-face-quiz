@@ -156,7 +156,7 @@ export default function Join({ initialCode, initialTeam }: { initialCode: string
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 maxLength={16}
-                placeholder="e.g. Pasindu"
+                placeholder="Your first name"
                 autoComplete="nickname"
                 autoFocus
               />
