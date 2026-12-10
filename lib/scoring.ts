@@ -11,8 +11,11 @@ export function speedPoints(msLeft: number, roundMs: number): number {
 
 /**
  * correct = every box right; close = partly right (partial credit, if the host has it on);
- * wrong = no typed letter right; blank = nothing typed.
+ * wrong = no typed letter right (WRONG_POINTS, a point for trying); blank = nothing typed (0).
  */
+/** A fully wrong answer still scores this much: a reward for trying. Typing nothing scores 0. */
+export const WRONG_POINTS = 1;
+
 export function evaluate(opts: {
   typed: string[];
   letters: string[];
@@ -33,7 +36,7 @@ export function evaluate(opts: {
   if (closeRule && correct > 0 && toType > 0) {
     return { result: "close", points: Math.round((full * correct) / toType) };
   }
-  return { result: "wrong", points: 0 };
+  return { result: "wrong", points: WRONG_POINTS };
 }
 
 export type ScoredAnswer = {
@@ -176,10 +179,13 @@ export function buildTeamBoard(board: LeaderRow[], answers: TeamAnswer[]): TeamR
   return list;
 }
 
-/** Players sharing 1st place (only meaningful when 2 or more, and they have points). */
+/**
+ * Players sharing 1st place (only meaningful when 2 or more, and they got at least one answer right:
+ * a tie made only of points for trying is no reason for sudden death).
+ */
 export function tiedForFirst(board: LeaderRow[]): LeaderRow[] {
   const top = board.filter((r) => r.rank === 1);
-  return top.length > 1 && top[0].points > 0 ? top : [];
+  return top.length > 1 && top[0].correct > 0 ? top : [];
 }
 
 export function ordinal(n: number): string {

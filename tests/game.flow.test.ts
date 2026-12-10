@@ -340,10 +340,10 @@ test("teams: join with a team QR code, team leaderboard uses averages", async ()
   const scr = (await call(R.screen, "/api/screen")).json;
   assert.equal(scr.leaderboard[0].team !== null, true);
   const teamBoard = scr.teamBoard.map((t: { name: string; members: number; score: number; rank: number }) => [t.name, t.members, t.score, t.rank]);
-  // Kitchen: (970 + 0) ÷ 2 who answered = 485. Front Desk: 970 ÷ 1 who answered (Jo did not) = 970.
+  // Kitchen: (970 + 1 for trying) ÷ 2 who answered = 485.5. Front Desk: 970 ÷ 1 who answered (Jo did not) = 970.
   assert.deepEqual(teamBoard, [
     ["Front Desk", 2, 970, 1],
-    ["Kitchen", 2, 485, 2],
+    ["Kitchen", 2, 485.5, 2],
   ]);
   // A team with players in the game cannot be deleted (players must always have a team)
   const kitchenId = (await call(R.teams.GET, "/api/admin/teams", undefined, true)).json.teams.find((t: { name: string }) => t.name === "Kitchen").id;
@@ -376,11 +376,11 @@ test("leaderboard cache: phones share one calculation, Accept and new players sh
     // Accept shows on the leaderboard straight away (the cache is cleared)
     const ov = (await call(R.overview, "/api/admin/overview", undefined, true)).json;
     const hal = ov.answers.find((a: { playerName: string }) => a.playerName === "Hal");
-    assert.equal((await state("Hal")).json.results.totalPoints, 0);
+    assert.equal((await state("Hal")).json.results.totalPoints, 1, "a fully wrong answer gets 1 point for trying");
     await host("accept", { answerId: hal.id });
     assert.ok((await state("Hal")).json.results.totalPoints > 0, "accepted answer counts at once");
     await host("accept", { answerId: hal.id });
-    assert.equal((await state("Hal")).json.results.totalPoints, 0);
+    assert.equal((await state("Hal")).json.results.totalPoints, 1);
 
     // A new player shows on the board at once (players are part of the cache key)
     tokens.Kim = (await call(R.join, "/api/join", { team: (await call(R.teams.GET, "/api/admin/teams", undefined, true)).json.teams[0].code, name: "Kim" })).json.token;

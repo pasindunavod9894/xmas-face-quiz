@@ -96,7 +96,7 @@ test("evaluate: correct, close, wrong, blank, accepted", () => {
   underHint[8] = "X";
   assert.deepEqual(evaluate({ ...base, typed: underHint, hintIndexes: [0, 8] }), { result: "correct", points: 580 });
   // Nothing typed right = wrong
-  assert.equal(evaluate({ ...base, typed: letters.map(() => "X") }).result, "wrong");
+  assert.deepEqual(evaluate({ ...base, typed: letters.map(() => "X") }), { result: "wrong", points: 1 }, "1 point for trying");
   assert.deepEqual(evaluate({ ...base, typed: letters.map(() => "") }), { result: "blank", points: 0 });
   assert.deepEqual(evaluate({ ...base, typed: two, accepted: true }), { result: "correct", points: 580 });
   // Only hint letters in the boxes (player typed nothing) = blank, not wrong
