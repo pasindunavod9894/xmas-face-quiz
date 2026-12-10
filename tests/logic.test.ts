@@ -266,3 +266,20 @@ test("typing: type, skip hint boxes, backspace, hints arrive mid-typing", () => 
   assert.equal(initTyping(4, ["J", "A"], {}).cursor, 2);
   assert.equal(initTyping(4, ["J"], { 1: "A" }).cursor, 2);
 });
+
+test("typing: tap a box in the second word and fill from there", () => {
+  // "Jay Zee": boxes 0–2 are the first word, 3–5 the second
+  const none = new Set<number>();
+  let st = initTyping(6, [], {});
+  st = typingReducer(st, { type: "tap", index: 3, locked: none });
+  for (const ch of "ZEE") st = typingReducer(st, { type: "char", ch, locked: none });
+  assert.deepEqual(st.typed, ["", "", "", "Z", "E", "E"]);
+  // then go back and fill the first word
+  st = typingReducer(st, { type: "tap", index: 0, locked: none });
+  for (const ch of "jay") st = typingReducer(st, { type: "char", ch, locked: none });
+  assert.deepEqual(st.typed, ["J", "A", "Y", "Z", "E", "E"]);
+  // fix one letter in the middle of the second word
+  st = typingReducer(st, { type: "tap", index: 4, locked: none });
+  st = typingReducer(st, { type: "char", ch: "x", locked: none });
+  assert.deepEqual(st.typed, ["J", "A", "Y", "Z", "X", "E"]);
+});

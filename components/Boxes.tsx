@@ -51,7 +51,15 @@ export default function Boxes({ pattern, letters, locked, cursor, onTap, size = 
                 key={c}
                 type="button"
                 tabIndex={-1}
-                onClick={() => onTap?.(idx)}
+                // Act on touch-down, not on click: on phones, the click can be lost when the keyboard starts to
+                // close and the boxes move under the finger. preventDefault keeps the focus (and the keyboard)
+                // on the hidden typing field.
+                onPointerDown={(e) => {
+                  if (!onTap) return;
+                  e.preventDefault();
+                  onTap(idx);
+                }}
+                onMouseDown={(e) => onTap && e.preventDefault()}
                 className={`flex items-center justify-center rounded-[0.14em] border-2 font-mono font-bold uppercase transition-colors ${tone} ${isLocked ? "text-gold" : "text-ivory"}`}
                 style={{ width: "1em", height: "1.18em" }}
                 aria-label={`Letter ${idx + 1}${isLocked ? " (hint)" : ""}`}
