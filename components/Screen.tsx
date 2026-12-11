@@ -94,9 +94,9 @@ function Lobby({ data, host }: { data: ScreenState; host: string }) {
         <div className="rounded-3xl bg-ivory/10 p-8 shadow-[0_0_80px_rgba(212,175,55,0.25)]">
           <p className="font-display text-5xl font-bold leading-tight">Scan your team&apos;s QR code to join</p>
         </div>
-        <p className="text-xl opacity-70">
+        {/* <p className="text-xl opacity-70">
           No QR code? Go to <span className="font-mono text-gold">{host}/join</span> and pick your team
-        </p>
+        </p> */}
       </div>
       <div className="card flex h-[78vh] flex-col p-6">
         <div className="mb-4 flex items-baseline justify-between">
